@@ -1,0 +1,17 @@
+**
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/maven-wrapper.properties
+!mvnw
+!pom.xml
+!config/
+!config/java-formatter.xml
+!src/
+!src/**
+!scripts/
+!scripts/dev/
+!scripts/dev/**
+**/.env*
+**/*.pem
+**/*.key
+**/service-account*.json

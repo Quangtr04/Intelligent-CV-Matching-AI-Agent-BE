@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 
 /** SQL persistence operations used by CareerToolsService. */
 @Repository
-public class CareerToolsRepository {
+public class CareerToolsRepository{
 
     private final SqlStore db;
 

@@ -186,11 +186,33 @@ public class ConsultationMeetingRepository {
             ("UPDATE consultation_bookings SET meeting_status=CASE WHEN "
                 + "meeting_status IN ('PENDING','FAILED') THEN 'FAILED' ELSE " + "meeting_status END,meeting_error=?,"
                 + "meeting_attempts=meeting_attempts+1,meeting_next_attempt_at=CASE WHEN "
-                + "status<>'ACCEPTED' OR ends_at<=now() THEN now()+interval '5 seconds' "
+                + "status<>'ACCEPTED' OR ends_at<=now() THEN "
+                + "now()+LEAST(300,5*power(2,LEAST(meeting_attempts,6))) * interval '1 second' "
                 + "ELSE LEAST(ends_at,now()+LEAST(300,5*power(2,LEAST(meeting_attempts,"
                 + "6))) * interval '1 second') END WHERE id=? AND meeting_lease_token=? "
                 + "AND meeting_lease_until>now()"),
             error,
+            id,
+            lease
+        );
+    }
+
+    @Transactional
+    public void rejectProviderRequest(
+        UUID id,
+        UUID lease,
+        String error,
+        boolean cleanup) {
+        // A rejected request needs intervention. An active booking still needs cleanup at its end.
+        db.update(
+            ("UPDATE consultation_bookings SET meeting_status=CASE WHEN "
+                + "meeting_status IN ('PENDING','FAILED') THEN 'FAILED' ELSE meeting_status END,"
+                + "meeting_error=?,meeting_attempts=meeting_attempts+1,meeting_next_attempt_at=CASE WHEN "
+                + "? THEN 'infinity'::timestamptz WHEN status='ACCEPTED' AND ends_at>now() "
+                + "THEN ends_at ELSE now() END "
+                + "WHERE id=? AND meeting_lease_token=? AND meeting_lease_until>now()"),
+            error,
+            cleanup,
             id,
             lease
         );

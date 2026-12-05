@@ -44,3 +44,8 @@ app:
     path: ${UPLOAD_DIR:./uploads}
   auth:
     expose-development-code: ${AUTH_EXPOSE_DEV_OTP:false}
+
+logging:
+  level:
+    com.example.intelligent_cv_matching_ai_agent.service.candidate.resume: DEBUG
+    com.example.intelligent_cv_matching_ai_agent.service.shared.ai: DEBUG

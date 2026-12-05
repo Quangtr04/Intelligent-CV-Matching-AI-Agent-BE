@@ -149,20 +149,33 @@ public class ConsultationMeetingService {
                 }
             }
         } catch (RuntimeException ex) {
-            // Provider errors are deliberately sanitized; raw HTTP bodies/tokens never reach a booking or log.
-            String message = ex instanceof ApiException
-                ? ex.getMessage()
-                : "Google meeting synchronization is temporarily unavailable; the system will retry.";
-            db.failed(id, lease, message.substring(0, Math.min(message.length(), 500)));
-            LOG.warn(
-                "Google consultation synchronization failed: booking={}, errorType={}, reason={}",
-                id,
-                ex.getClass().getSimpleName(),
-                ex instanceof ApiException ? ex.getMessage() : "Unexpected internal error"
-            );
+            recordFailure(id, lease, ex, false);
         } finally {
             db.release(id, lease);
         }
+    }
+
+    private void recordFailure(
+        UUID id,
+        UUID lease,
+        RuntimeException ex,
+        boolean cleanup) {
+        // Provider errors are sanitized; raw HTTP bodies/tokens never reach a booking or log.
+        String message = ex instanceof ApiException
+            ? ex.getMessage()
+            : "Google meeting synchronization is temporarily unavailable; the system will retry.";
+        String error = message.substring(0, Math.min(message.length(), 500));
+        if (GoogleConsultationMeetingClient.isBadRequest(ex)) {
+            db.rejectProviderRequest(id, lease, error, cleanup);
+        } else {
+            db.failed(id, lease, error);
+        }
+        LOG.warn(
+            "Google consultation synchronization failed: booking={}, errorType={}, reason={}",
+            id,
+            ex.getClass().getSimpleName(),
+            ex instanceof ApiException ? ex.getMessage() : "Unexpected internal error"
+        );
     }
 
     private boolean provision(
@@ -208,8 +221,14 @@ public class ConsultationMeetingService {
         if (!ownsLease(row, lease)) {
             return;
         }
-        cleanupProvider(row, lease);
-        db.ended(uuid(row.get("id")), lease, cancelled(row));
+        UUID id = uuid(row.get("id"));
+        try {
+            cleanupProvider(row, lease);
+        } catch (RuntimeException ex) {
+            recordFailure(id, lease, ex, true);
+            return;
+        }
+        db.ended(id, lease, cancelled(row));
     }
 
     private void reconcileAfterSideEffect(
