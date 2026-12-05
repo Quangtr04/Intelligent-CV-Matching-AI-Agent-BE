@@ -200,7 +200,8 @@ class AuthVerificationMailTest {
         assertEquals(1, message.getFrom().length);
         InternetAddress from = (InternetAddress) message.getFrom()[0];
         assertEquals(FROM_EMAIL, from.getAddress());
-        assertEquals("EduNexus", from.getPersonal());
+        assertEquals("CCV", from.getPersonal());
+        assertEquals("CCV - Xác minh email của bạn", message.getSubject());
         assertFalse(message.getSubject().contains(code));
         assertTrue(message.getSubject().codePoints().anyMatch(character -> character > 127));
         assertTrue(message.getHeader("Subject", null).toLowerCase(Locale.ROOT).contains("utf-8"));
@@ -218,6 +219,8 @@ class AuthVerificationMailTest {
             String body = (String) part.getContent();
             assertFalse(body.contains("{{verificationCode}}"));
             String visible = part.isMimeType("text/html") ? Jsoup.parse(body).text() : body;
+            assertTrue(visible.contains("CCV"));
+            assertFalse(visible.contains("EduNexus"));
             assertTrue(visible.contains(code));
             assertEquals(
                 List.of(code),

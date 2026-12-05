@@ -180,14 +180,14 @@ public class AuthService {
         try {
             MimeMessageHelper message =
                 new MimeMessageHelper(sender.createMimeMessage(), true, StandardCharsets.UTF_8.name());
-            message.setFrom(mailFrom, "EduNexus");
+            message.setFrom(mailFrom, "CCV");
             message.setTo(recipient);
-            message.setSubject("EduNexus - Xác minh email của bạn");
+            message.setSubject("CCV - Xác minh email của bạn");
 
             String plainText = """
                 Xin chào,
 
-                Mã xác minh email của bạn tại EduNexus: %s
+                Mã xác minh email của bạn tại CCV: %s
 
                 Nhập mã này trên màn hình xác minh để hoàn tất đăng ký.
                 Mã có hiệu lực trong 10 phút. Nếu mã đã hết hạn, hãy yêu cầu gửi lại trên ứng dụng.
@@ -195,7 +195,7 @@ public class AuthService {
                 Không chia sẻ mã này với bất kỳ ai.
                 Nếu bạn không yêu cầu đăng ký tài khoản, bạn có thể bỏ qua email này.
 
-                Đội ngũ EduNexus
+                Đội ngũ CCV
                 """.formatted(code);
             String html = new ClassPathResource("templates/mail/email-verification.html")
                 .getContentAsString(StandardCharsets.UTF_8).replace("{{verificationCode}}", code);
@@ -324,14 +324,14 @@ public class AuthService {
             MimeMessageHelper message =
                 new MimeMessageHelper(sender.createMimeMessage(), true, StandardCharsets.UTF_8.name());
 
-            message.setFrom(mailFrom, "EduNexus");
+            message.setFrom(mailFrom, "CCV");
             message.setTo(recipient);
-            message.setSubject("EduNexus - Đặt lại mật khẩu");
+            message.setSubject("CCV - Đặt lại mật khẩu");
 
             String plainText = """
             Xin chào,
 
-            Chúng tôi nhận được yêu cầu đặt lại mật khẩu tài khoản EduNexus của bạn.
+            Chúng tôi nhận được yêu cầu đặt lại mật khẩu tài khoản CCV của bạn.
 
             Nhấn vào đường link sau để đặt lại mật khẩu:
 
@@ -344,7 +344,7 @@ public class AuthService {
 
             Không chia sẻ đường link này với bất kỳ ai.
 
-            Đội ngũ EduNexus
+            Đội ngũ CCV
             """.formatted(resetLink);
 
             String html =
