@@ -242,7 +242,7 @@ class ConsultationMeetingDatabaseTests {
     }
 
     @Test
-    void cancelledMeetingCleanupFailureRetriesWithinFiveSeconds() {
+    void cancelledMeetingCleanupFailureUsesBoundedBackoff() {
         scenario(fixture -> {
             UUID lease = approveAndClaim(fixture);
             saveSpace(fixture, lease);
@@ -254,12 +254,28 @@ class ConsultationMeetingDatabaseTests {
             assertEquals(
                 true,
                 fixture.sql().scalar(
-                    ("SELECT extract(epoch FROM (meeting_next_attempt_at-now())) BETWEEN 0 "
-                        + "AND 5 FROM consultation_bookings WHERE id=?"),
+                    ("SELECT extract(epoch FROM (meeting_next_attempt_at-now())) BETWEEN 295 "
+                        + "AND 300 FROM consultation_bookings WHERE id=?"),
                     fixture.booking()
                 )
             );
             assertEquals(space(fixture), row(fixture).get("meeting_space_name"));
+        });
+    }
+
+    @Test
+    void rejectedGoogleCleanupIsNotClaimedAgainAutomatically() {
+        scenario(fixture -> {
+            UUID lease = approveAndClaim(fixture);
+            saveSpace(fixture, lease);
+            fixture.bookings().end(fixture.booking(), "CANCELLED", true);
+
+            fixture.meetings().rejectProviderRequest(fixture.booking(), lease, "Google HTTP 400", true);
+            fixture.meetings().release(fixture.booking(), lease);
+
+            assertNull(dueWork(fixture));
+            assertFalse(fixture.meetings().claim(fixture.booking(), UUID.randomUUID()));
+            assertEquals("Google HTTP 400", row(fixture).get("meeting_error"));
         });
     }
 

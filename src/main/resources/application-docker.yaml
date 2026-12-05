@@ -33,6 +33,7 @@ server:
 
 logging:
   level:
+    com.example.intelligent_cv_matching_ai_agent.service.shared.ai.AiService: DEBUG
     web: ${LOG_WEB_LEVEL:INFO}
     sql: ${LOG_SQL_LEVEL:INFO}
     org.springframework.web: ${LOG_SPRING_WEB_LEVEL:INFO}
