@@ -28,7 +28,8 @@ services:
       AI_CHAT_PROVIDER: openai
       AI_EMBEDDING_PROVIDER: gemini
 
-      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+      GEMINI_CHAT_API_KEY: ${GEMINI_CHAT_API_KEY:-${GEMINI_API_KEY:?Set GEMINI_CHAT_API_KEY in .env}}
+      GEMINI_EMBEDDING_API_KEY: ${GEMINI_EMBEDDING_API_KEY:-${GEMINI_API_KEY:?Set GEMINI_EMBEDDING_API_KEY in .env}}
       GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
       GEMINI_NATIVE_BASE_URL: ${GEMINI_NATIVE_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
 

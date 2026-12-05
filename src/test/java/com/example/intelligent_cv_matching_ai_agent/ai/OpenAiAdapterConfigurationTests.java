@@ -54,6 +54,10 @@ class OpenAiAdapterConfigurationTests {
                     OpenAiCommonProperties properties = application.getBean(OpenAiCommonProperties.class);
                     assertEquals(Duration.ofSeconds(5), properties.getTimeout());
                     assertEquals(0, properties.getMaxRetries());
+                    assertEquals(
+                        "embedding-test-key",
+                        application.getEnvironment().getProperty("app.ai.gemini-embedding-api-key")
+                    );
                     var response = application.getBean(OpenAiChatModel.class).call(new Prompt("Return JSON"));
                     assertEquals("{\"ok\":true}", response.getResult().getOutput().getText());
                     CapturedRequest request = captured.get();
@@ -197,7 +201,9 @@ class OpenAiAdapterConfigurationTests {
                 AutoConfigurations.of(ToolCallingAutoConfiguration.class, OpenAiChatAutoConfiguration.class)
             ).withPropertyValues(
                 "GEMINI_BASE_URL=http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
-                "GEMINI_API_KEY=adapter-test-key",
+                "GEMINI_API_KEY=legacy-test-key",
+                "GEMINI_CHAT_API_KEY=adapter-test-key",
+                "GEMINI_EMBEDDING_API_KEY=embedding-test-key",
                 "AI_CHAT_MODEL=fixture-chat",
                 "AI_EMBEDDING_MODEL=fixture-embedding",
                 "AI_EMBEDDING_DIMENSIONS=1024",

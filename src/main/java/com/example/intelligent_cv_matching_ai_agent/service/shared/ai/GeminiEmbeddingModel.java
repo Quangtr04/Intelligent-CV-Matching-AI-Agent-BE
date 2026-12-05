@@ -25,6 +25,8 @@ public class GeminiEmbeddingModel implements EmbeddingModel {
 
     private final RestClient client;
 
+    private final String apiKey;
+
     private final String defaultModel;
 
     private final int dimensions;
@@ -34,7 +36,7 @@ public class GeminiEmbeddingModel implements EmbeddingModel {
     public GeminiEmbeddingModel(
         @Value("${app.ai.gemini-native-base-url:https://generativelanguage.googleapis.com/v1beta}")
         String nativeBaseUrl,
-        @Value("${spring.ai.openai.api-key:}")
+        @Value("${app.ai.gemini-embedding-api-key:}")
         String apiKey,
         @Value("${app.ai.request-timeout:PT2M}")
         Duration timeout,
@@ -54,6 +56,7 @@ public class GeminiEmbeddingModel implements EmbeddingModel {
         factory.setReadTimeout(timeout);
         this.client = RestClient.builder().baseUrl(nativeBaseUrl).defaultHeader("x-goog-api-key", apiKey)
             .requestFactory(factory).build();
+        this.apiKey = apiKey;
         this.defaultModel = defaultModel;
         this.dimensions = dimensions;
         this.counter = counter;
@@ -62,6 +65,9 @@ public class GeminiEmbeddingModel implements EmbeddingModel {
     @Override
     public EmbeddingResponse call(
         EmbeddingRequest request) {
+        if (apiKey.isBlank()) {
+            throw new IllegalStateException("Set GEMINI_EMBEDDING_API_KEY to use Gemini embeddings");
+        }
         String selected = request.getOptions() == null || request.getOptions().getModel() == null
             ? defaultModel
             : request.getOptions().getModel();

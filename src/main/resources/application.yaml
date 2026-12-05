@@ -60,7 +60,7 @@ spring:
       image: ${AI_IMAGE_PROVIDER}
       moderation: ${AI_MODERATION_PROVIDER}
     openai:
-      api-key: ${GEMINI_API_KEY:}
+      api-key: ${GEMINI_CHAT_API_KEY:${GEMINI_API_KEY:}}
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
       timeout: ${AI_REQUEST_TIMEOUT:PT2M}
       max-retries: 0
@@ -177,6 +177,7 @@ app:
     provider: ${AI_PROVIDER:gemini}
     reasoning-effort: ${AI_REASONING_EFFORT:none}
     gemini-native-base-url: ${GEMINI_NATIVE_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    gemini-embedding-api-key: ${GEMINI_EMBEDDING_API_KEY:${GEMINI_API_KEY:}}
     embedding-provider: ${AI_EMBEDDING_PROVIDER:gemini}
     embedding-model: ${AI_EMBEDDING_MODEL:gemini-embedding-001}
     embedding-dimensions: ${AI_EMBEDDING_DIMENSIONS:1024}

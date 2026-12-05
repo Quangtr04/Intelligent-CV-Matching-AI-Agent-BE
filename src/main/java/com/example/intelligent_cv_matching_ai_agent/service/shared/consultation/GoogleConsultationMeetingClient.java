@@ -492,6 +492,11 @@ public class GoogleConsultationMeetingClient {
         return RestClient.builder().requestFactory(factory).build();
     }
 
+    static boolean isBadRequest(
+        RuntimeException failure) {
+        return failure instanceof GoogleRequestFailure googleFailure && googleFailure.providerStatus() == 400;
+    }
+
     private static GoogleRequestFailure providerFailure(
         int status) {
         String message = status == 401 || status == 403
