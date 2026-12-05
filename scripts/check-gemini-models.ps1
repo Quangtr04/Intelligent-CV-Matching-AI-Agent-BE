@@ -5,8 +5,11 @@ $settings = @{}
 foreach ($entry in Get-Content -LiteralPath (Join-Path $projectDirectory '.env') -Encoding UTF8) {
     if ($entry -match '^([A-Z][A-Z0-9_]*)=(.*)$') { $settings[$matches[1]] = $matches[2].Trim() }
 }
-$apiKey = if ($env:GEMINI_API_KEY) { $env:GEMINI_API_KEY } else { $settings['GEMINI_API_KEY'] }
-if (!$apiKey) { throw 'GEMINI_API_KEY is missing.' }
+$apiKey = if ($env:GEMINI_CHAT_API_KEY) { $env:GEMINI_CHAT_API_KEY } else { $settings['GEMINI_CHAT_API_KEY'] }
+if (!$apiKey) {
+    $apiKey = if ($env:GEMINI_API_KEY) { $env:GEMINI_API_KEY } else { $settings['GEMINI_API_KEY'] }
+}
+if (!$apiKey) { throw 'GEMINI_CHAT_API_KEY is missing.' }
 $client = [Net.Http.HttpClient]::new()
 $client.Timeout = [TimeSpan]::FromMinutes(1)
 $results = @()

@@ -11,7 +11,8 @@ không dùng tokenizer OpenAI offline làm số token Gemini đã tính. Xem [c�
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-ai-tokens.ps1 -CountOnly
 ```
 
-`-CountOnly` gọi endpoint `countTokens` của Google bằng `GEMINI_API_KEY` và `GEMINI_NATIVE_BASE_URL`.
+`-CountOnly` gọi endpoint `countTokens` tại `GEMINI_NATIVE_BASE_URL`, dùng `GEMINI_CHAT_API_KEY`
+cho prompt sinh nội dung và `GEMINI_EMBEDDING_API_KEY` cho đầu vào embedding.
 Phép đếm này không đo token đầu ra hoặc chất lượng kết quả.
 
 Chế độ không có `-CountOnly` hoặc `-Live` dùng tokenizer offline làm số gần đúng để so sánh kích thước
@@ -44,7 +45,7 @@ Không dùng nội dung CV hoặc dữ liệu cá nhân từ database đang ch�
 
 ## Đo usage API thật
 
-Điền `GEMINI_API_KEY` trong backend `.env`, giữ `GEMINI_BASE_URL` trỏ endpoint Google và
+Điền `GEMINI_CHAT_API_KEY` và `GEMINI_EMBEDDING_API_KEY` trong backend `.env`, giữ `GEMINI_BASE_URL` trỏ endpoint Google và
 `AI_PROVIDER=gemini`, rồi chạy:
 
 ```powershell

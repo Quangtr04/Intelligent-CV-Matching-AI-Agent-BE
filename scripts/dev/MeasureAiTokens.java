@@ -69,10 +69,12 @@ public class MeasureAiTokens {
                 settings.load(reader);
             }
         }
-        String key = setting(settings, "GEMINI_API_KEY", "");
-        if (remote && key.isBlank()) {
+        String legacyKey = setting(settings, "GEMINI_API_KEY", "");
+        String chatKey = setting(settings, "GEMINI_CHAT_API_KEY", legacyKey);
+        String embeddingKey = setting(settings, "GEMINI_EMBEDDING_API_KEY", legacyKey);
+        if (remote && (chatKey.isBlank() || embeddingKey.isBlank())) {
             throw new IllegalStateException(
-                "Set GEMINI_API_KEY in .env or the process environment before API measurement."
+                "Set GEMINI_CHAT_API_KEY and GEMINI_EMBEDDING_API_KEY before API measurement."
             );
         }
         String model = setting(settings, "AI_CHAT_MODEL", "gemini-2.5-flash-lite");
@@ -83,7 +85,7 @@ public class MeasureAiTokens {
         String nativeBaseUrl =
             setting(settings, "GEMINI_NATIVE_BASE_URL", "https://generativelanguage.googleapis.com/v1beta");
         if (live && "api.openai.com".equalsIgnoreCase(java.net.URI.create(baseUrl).getHost())
-            && key.startsWith("AIza")) {
+            && chatKey.startsWith("AIza")) {
             throw new IllegalArgumentException(
                 "The configured key looks like a Google/Gemini key, but the endpoint "
                     + "is OpenAI. Configure a matching provider key before --live."
@@ -93,8 +95,8 @@ public class MeasureAiTokens {
         ChatModel realChat = live
             ? OpenAiChatModel.builder()
                 .options(
-                    OpenAiChatOptions.builder().apiKey(key).baseUrl(baseUrl).model(model).timeout(timeout).maxRetries(0)
-                        .build()
+                    OpenAiChatOptions.builder().apiKey(chatKey).baseUrl(baseUrl).model(model).timeout(timeout)
+                        .maxRetries(0).build()
                 ).build()
             : null;
         if (LoggerFactory.getLogger(AiService.class) instanceof ch.qos.logback.classic.Logger logger) {
@@ -116,27 +118,34 @@ public class MeasureAiTokens {
             }
             Map<String, Object> input = (Map<String, Object>) scenario.get("input");
             String feature = scenario.get("feature").toString();
-            GeminiTokenCounter counter = remote ? new GeminiTokenCounter(nativeBaseUrl, key, timeout) {
+            GeminiTokenCounter counter =
+                remote ? new GeminiTokenCounter(nativeBaseUrl, chatKey, embeddingKey, timeout) {
 
-                @Override
-                public int countText(
-                    String selectedModel,
-                    String text) {
-                    try {
-                        int tokens = super.countText(selectedModel, text);
-                        row.put("gemini_counted_input_tokens", tokens);
-                        return tokens;
-                    } catch (org.springframework.web.client.RestClientResponseException failure) {
-                        row.put("counter_http_status", failure.getStatusCode().value());
-                        row.put("counter_error", failure.getResponseBodyAsString().replace(key, "[REDACTED]"));
-                        throw failure;
-                    } catch (RuntimeException failure) {
-                        row.put("counter_exception_type", failure.getClass().getSimpleName());
-                        row.put("counter_error", String.valueOf(failure.getMessage()).replace(key, "[REDACTED]"));
-                        throw failure;
+                    @Override
+                    public int countText(
+                        String selectedModel,
+                        String text) {
+                        try {
+                            int tokens = super.countText(selectedModel, text);
+                            row.put("gemini_counted_input_tokens", tokens);
+                            return tokens;
+                        } catch (org.springframework.web.client.RestClientResponseException failure) {
+                            row.put("counter_http_status", failure.getStatusCode().value());
+                            row.put(
+                                "counter_error",
+                                failure.getResponseBodyAsString().replace(embeddingKey, "[REDACTED]")
+                            );
+                            throw failure;
+                        } catch (RuntimeException failure) {
+                            row.put("counter_exception_type", failure.getClass().getSimpleName());
+                            row.put(
+                                "counter_error",
+                                String.valueOf(failure.getMessage()).replace(embeddingKey, "[REDACTED]")
+                            );
+                            throw failure;
+                        }
                     }
-                }
-            } : null;
+                } : null;
             ChatModel recorder = prompt -> {
                 capturePrompt(row, prompt);
                 if (countOnly && !live) {
@@ -185,11 +194,20 @@ public class MeasureAiTokens {
                     }
                     EmbeddingResponse response;
                     try {
-                        response = new GeminiEmbeddingModel(nativeBaseUrl, key, timeout, embeddingModel, 1024, counter)
-                            .call(request);
+                        response = new GeminiEmbeddingModel(
+                            nativeBaseUrl,
+                            embeddingKey,
+                            timeout,
+                            embeddingModel,
+                            1024,
+                            counter
+                        ).call(request);
                     } catch (RuntimeException failure) {
                         row.put("embedding_exception_type", failure.getClass().getSimpleName());
-                        row.put("embedding_error", String.valueOf(failure.getMessage()).replace(key, "[REDACTED]"));
+                        row.put(
+                            "embedding_error",
+                            String.valueOf(failure.getMessage()).replace(embeddingKey, "[REDACTED]")
+                        );
                         throw failure;
                     }
                     if (response != null) {

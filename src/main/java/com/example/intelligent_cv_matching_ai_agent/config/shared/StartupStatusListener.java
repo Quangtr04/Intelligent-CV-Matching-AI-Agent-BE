@@ -98,7 +98,8 @@ public class StartupStatusListener implements ApplicationListener<SpringApplicat
             return "Thieu bien trong .env: so sanh .env voi .env.example va bo sung key con thieu.";
         if (message.contains("Gemini") || message.contains("gemini") || message.contains("OpenAI")
             || message.contains("embedding model must match"))
-            return "Cau hinh AI sai: kiem tra GEMINI_API_KEY, AI_PROVIDER=gemini va AI_EMBEDDING_DIMENSIONS=1024.";
+            return "Cau hinh AI sai: kiem tra GEMINI_CHAT_API_KEY, GEMINI_EMBEDDING_API_KEY "
+                + "va AI_EMBEDDING_DIMENSIONS=1024.";
         return null;
     }
 }
