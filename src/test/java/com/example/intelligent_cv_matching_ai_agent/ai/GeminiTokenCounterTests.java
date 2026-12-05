@@ -41,7 +41,7 @@ class GeminiTokenCounterTests {
             assertEquals("POST", request.method());
             assertEquals("/v1beta/models/gemini-embedding-001:countTokens", request.path());
             assertNull(request.query());
-            assertEquals("counter-test-key", request.keyHeader());
+            assertEquals("embedding-test-key", request.keyHeader());
             assertEquals(
                 "Java backend",
                 request.body().path("contents").get(0).path("parts").get(0).path("text").asText()
@@ -72,7 +72,7 @@ class GeminiTokenCounterTests {
             CapturedRequest request = captured.get();
             assertEquals("/v1beta/models/gemini-2.5-flash-lite:countTokens", request.path());
             assertNull(request.query());
-            assertEquals("counter-test-key", request.keyHeader());
+            assertEquals("chat-test-key", request.keyHeader());
             JsonNode generation = request.body().path("generateContentRequest");
             assertEquals("models/gemini-2.5-flash-lite", generation.path("model").asText());
             assertEquals(
@@ -174,7 +174,8 @@ class GeminiTokenCounterTests {
         Duration timeout) {
         return new GeminiTokenCounter(
             "http://127.0.0.1:" + server.getAddress().getPort() + "/v1beta",
-            "counter-test-key",
+            "chat-test-key",
+            "embedding-test-key",
             timeout
         );
     }

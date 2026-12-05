@@ -1,13 +1,14 @@
 # Gemini API cho chat và embedding
 
-Backend gọi Gemini của Google bằng `GEMINI_API_KEY`. Chat dùng adapter Spring AI/OpenAI Java SDK để kết nối endpoint tương thích của Google. Embedding dùng Google REST native `:embedContent`. Cả hai gửi yêu cầu đến Google; usage và giới hạn API thuộc dự án Google của key này.
+Chat dùng `GEMINI_CHAT_API_KEY` qua adapter Spring AI/OpenAI Java SDK. Embedding dùng `GEMINI_EMBEDDING_API_KEY` qua Google REST native `:embedContent`. Mỗi lần gọi `:countTokens` dùng key của luồng tương ứng.
 
 ## Cấu hình key và model
 
 Trong thư mục backend có `pom.xml`, điền key trong `.env` đang có:
 
 ```dotenv
-GEMINI_API_KEY=your-gemini-api-key
+GEMINI_CHAT_API_KEY=your-chat-api-key
+GEMINI_EMBEDDING_API_KEY=your-embedding-api-key
 GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 GEMINI_NATIVE_BASE_URL=https://generativelanguage.googleapis.com/v1beta
 AI_ENABLED=true
@@ -23,6 +24,8 @@ AI_REQUEST_TIMEOUT=PT2M
 ```
 
 Lấy key tại [Google AI Studio](https://aistudio.google.com/apikey). Key chỉ nằm ở backend; `.env` được Git ignore. Không thêm key vào frontend, commit hoặc log. Thay đổi `.env` cần khởi động lại backend. Biến môi trường của tiến trình được ưu tiên hơn file.
+
+Khi nâng cấp môi trường đang dùng `GEMINI_API_KEY`, biến cũ tiếp tục cấp key cho các luồng chưa đặt biến riêng. Để hoàn tất việc tách, cấu hình cả hai biến mới trên backend và gỡ biến cũ sau khi kiểm tra thành công. Với production, đặt hai biến trong `.env` của thư mục triển khai trước khi tạo lại container. Hai key trong cùng project vẫn dùng hạn mức của project đó.
 
 `AI_PROVIDER=gemini` là danh tính provider được dùng cho telemetry, cấu hình quản trị, cache và vector. `AI_CHAT_PROVIDER=openai` chọn giao thức chat tương thích. `AI_EMBEDDING_PROVIDER=gemini` chọn adapter embedding native của backend; `spring.ai.model.embedding=none` tắt auto-configuration embedding OpenAI. Tên property `spring.ai.openai.*` và lớp `OpenAiChatOptions` chỉ phục vụ transport chat của Spring.
 
@@ -51,7 +54,7 @@ Kiểm tra token Gemini bằng usage thực tế từ API hoặc phép đếm c�
 
 Database dùng `vector(1024)`. Request native `:embedContent` gửi model `gemini-embedding-001`, nội dung trong `content.parts` và `outputDimensionality=1024`. Backend chuẩn hóa L2 vector nhận được trước khi lưu/so sánh. Không cắt/pad vector cũ hoặc sửa schema để tái sử dụng vector khác model. Xem [Google embeddings](https://ai.google.dev/gemini-api/docs/embeddings).
 
-Adapter embedding đọc usage từ `usageMetadata` khi có; nếu thiếu, gọi `countTokens` của Google qua `GEMINI_NATIVE_BASE_URL` để ghi nhận token đầu vào. Cùng Gemini key dùng cho cả hai request native. Nếu phép đếm không thành công, cách giữ chỗ/settle quota bảo thủ vẫn áp dụng thay vì coi request là miễn token.
+Adapter embedding đọc usage từ `usageMetadata` khi có; nếu thiếu, gọi `countTokens` qua `GEMINI_NATIVE_BASE_URL` bằng embedding key. Nếu phép đếm không thành công, cách giữ chỗ/settle quota bảo thủ vẫn áp dụng thay vì coi request là miễn token. Đổi key với cùng model và số chiều không yêu cầu lập chỉ mục lại.
 
 Vector theo provider/model cũ không tương thích với bộ Gemini mới. Cần tạo lại embedding CV và index lại job/RAG để semantic matching sử dụng cùng bộ vector:
 
