@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-RUN useradd --system --create-home spring && install -d -o spring -g spring /app/uploads
+RUN useradd --system --create-home spring && install -d -o spring -g spring /app/uploads /app/skill-data
 COPY --from=build /build/target/*.jar /app/app.jar
 USER spring
 EXPOSE 8080

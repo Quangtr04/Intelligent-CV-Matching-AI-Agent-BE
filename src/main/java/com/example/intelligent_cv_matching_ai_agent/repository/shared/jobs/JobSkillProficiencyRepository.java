@@ -41,12 +41,36 @@ public class JobSkillProficiencyRepository {
                 + "j.skill_proficiency_error AS error_code,"
                 + "CASE WHEN j.skill_proficiency_status='RETRY' THEN j.skill_proficiency_retry_at END AS retry_at,"
                 + "j.skill_proficiency_analysis->>'rubric_version' AS rubric_version,"
-                + "coalesce(jsonb_array_length(j.skill_proficiency_analysis->'results'),0) AS skill_count "
-                + "FROM market_job_posts j WHERE " + ACTIVE + " AND " + STATE + "=? "
+                + "coalesce(jsonb_array_length(j.skill_proficiency_analysis->'results'),0) AS skill_count,"
+                + "(SELECT count(*) FROM jsonb_array_elements(j.skill_proficiency_analysis->'results') AS r "
+                + "WHERE r->>'status'='NOT_ASSESSED') AS omitted_count " + "FROM market_job_posts j WHERE " + ACTIVE
+                + " AND " + STATE + "=? "
                 + "ORDER BY j.skill_proficiency_updated_at DESC NULLS LAST,j.id LIMIT ? OFFSET ?",
             status,
             limit,
             offset
+        );
+    }
+
+    public Map<String, Object> diagnosticJob(
+        UUID jobId) {
+        return db.one(
+            "SELECT j.id,j.original_content,j.raw_content,j.raw_content_hash,j.parsed_requirements,"
+                + "j.requirement_extraction,j.requirement_extraction_verified,j.skill_proficiency_analysis,"
+                + "j.skill_proficiency_status,j.skill_proficiency_diagnostics FROM market_job_posts j WHERE " + ACTIVE
+                + " AND j.id=?",
+            jobId
+        );
+    }
+
+    public int reanalyze(
+        UUID jobId) {
+        return db.update(
+            "UPDATE market_job_posts j SET skill_proficiency_input_key=NULL,skill_proficiency_attempts=0,"
+                + "skill_proficiency_status=NULL,skill_proficiency_retry_at=NULL,"
+                + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL,skill_proficiency_diagnostics=NULL "
+                + "WHERE " + ACTIVE + " AND j.id=? AND j.skill_proficiency_lease IS NULL",
+            jobId
         );
     }
 
@@ -64,12 +88,13 @@ public class JobSkillProficiencyRepository {
                 + "WHERE (j.skill_proficiency_input_key IS DISTINCT FROM i.input_key "
                 + "AND (j.skill_proficiency_lease IS NULL OR j.skill_proficiency_retry_at<=now())) "
                 + "OR (j.skill_proficiency_status IN ('PROCESSING','RETRY') AND j.skill_proficiency_retry_at<=now()) "
-                + "ORDER BY j.skill_proficiency_retry_at NULLS FIRST,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1) "
+                + "ORDER BY (j.skill_proficiency_status IS NULL AND j.skill_proficiency_updated_at IS NOT NULL) "
+                + "DESC NULLS LAST,j.skill_proficiency_retry_at NULLS FIRST,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1) "
                 + "UPDATE market_job_posts j SET skill_proficiency_attempts=CASE "
                 + "WHEN j.skill_proficiency_input_key=c.input_key THEN j.skill_proficiency_attempts+1 ELSE 1 END, "
                 + "skill_proficiency_input_key=c.input_key,skill_proficiency_lease=?, "
                 + "skill_proficiency_status='PROCESSING',skill_proficiency_retry_at=now()+interval '10 minutes', "
-                + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL "
+                + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL,skill_proficiency_diagnostics=NULL "
                 + "FROM candidate c WHERE j.id=c.id RETURNING j.*,c.actor",
             version,
             fallbackActor,
@@ -105,7 +130,7 @@ public class JobSkillProficiencyRepository {
         db.update(
             "UPDATE market_job_posts j SET skill_proficiency_analysis=?::jsonb,skill_proficiency_lease=NULL, "
                 + "skill_proficiency_status='COMPLETED',skill_proficiency_retry_at=NULL, "
-                + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL "
+                + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL,skill_proficiency_diagnostics=NULL "
                 + "WHERE j.id=? AND j.skill_proficiency_lease=? AND j.skill_proficiency_input_key=" + INPUT_KEY,
             db.json(analysis),
             job,
@@ -118,13 +143,22 @@ public class JobSkillProficiencyRepository {
         UUID job,
         UUID lease,
         String errorCode) {
+        fail(job, lease, errorCode, List.of());
+    }
+
+    public void fail(
+        UUID job,
+        UUID lease,
+        String errorCode,
+        List<Map<String, Object>> diagnostics) {
         db.update(
             "UPDATE market_job_posts SET skill_proficiency_lease=NULL, "
                 + "skill_proficiency_status=CASE WHEN skill_proficiency_attempts>=3 THEN 'FAILED' ELSE 'RETRY' END, "
                 + "skill_proficiency_retry_at=now()+make_interval(secs=>60*skill_proficiency_attempts), "
-                + "skill_proficiency_updated_at=now(),skill_proficiency_error=? "
+                + "skill_proficiency_updated_at=now(),skill_proficiency_error=?,skill_proficiency_diagnostics=?::jsonb "
                 + "WHERE id=? AND skill_proficiency_lease=?",
             errorCode,
+            db.json(diagnostics),
             job,
             lease
         );

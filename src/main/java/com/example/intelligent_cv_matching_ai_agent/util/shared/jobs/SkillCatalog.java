@@ -1,6 +1,5 @@
 package com.example.intelligent_cv_matching_ai_agent.util.shared.jobs;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.Normalizer;
@@ -105,7 +104,7 @@ public final class SkillCatalog {
 
     private static final class Holder {
 
-        static final SkillCatalog INSTANCE = loadDefault();
+        static volatile SkillCatalog INSTANCE = loadDefault();
     }
 
     private final Map<String, Skill> skills = new LinkedHashMap<>();
@@ -137,19 +136,30 @@ public final class SkillCatalog {
         return SPACE.matcher(fold(value).strip()).replaceAll(" ");
     }
 
+    public static void use(
+        SkillCatalog catalog) {
+        Holder.INSTANCE = catalog;
+    }
+
     private static SkillCatalog loadDefault() {
+        try (var curated = SkillCatalog.class.getResourceAsStream("/skills/catalog.json");
+            var imported = SkillCatalog.class.getResourceAsStream("/skills/imported-catalog.json")) {
+            return read(curated.readAllBytes(), imported.readAllBytes());
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot load local skill catalog", failure);
+        }
+    }
+
+    public static SkillCatalog read(
+        byte[] curated,
+        byte[] imported) {
         try {
             var mapper = JsonMapper.builder().build();
             List<Document> documents = new ArrayList<>();
             var digest = MessageDigest.getInstance("SHA-256");
-            for (String path : List.of("/skills/catalog.json", "/skills/imported-catalog.json")) {
-                try (InputStream input = SkillCatalog.class.getResourceAsStream(path)) {
-                    if (input == null)
-                        throw new IllegalStateException("Missing catalog: " + path);
-                    byte[] bytes = input.readAllBytes();
-                    digest.update(bytes);
-                    documents.add(mapper.readValue(bytes, Document.class));
-                }
+            for (byte[] bytes : List.of(curated, imported)) {
+                digest.update(bytes);
+                documents.add(mapper.readValue(bytes, Document.class));
             }
             return new SkillCatalog(documents, HexFormat.of().formatHex(digest.digest()));
         } catch (Exception failure) {
@@ -280,6 +290,11 @@ public final class SkillCatalog {
 
     public Collection<Skill> skills() {
         return Collections.unmodifiableCollection(skills.values());
+    }
+
+    public Optional<Skill> byId(
+        String id) {
+        return Optional.ofNullable(skills.get(id));
     }
 
     public Optional<Skill> resolve(
