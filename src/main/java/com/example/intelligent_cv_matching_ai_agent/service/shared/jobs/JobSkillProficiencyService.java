@@ -70,7 +70,18 @@ public class JobSkillProficiencyService {
         UUID lease,
         String version) {
         UUID jobId = uuid(job.get("id"));
+        var diagnostics = new ArrayList<Map<String, Object>>();
+        String rubricVersion = SkillRubric.get().rubricVersion();
+        String catalogVersion = SkillCatalog.get().version();
         try {
+            var results = analyze(job, uuid(job.get("actor")), requestDelayMs, diagnostics);
+            if (!version.equals(
+                SkillRubric.get().rubricVersion() + ":" + SkillCatalog.get().version() + ":"
+                    + JobRequirementExtractor.VERSION
+            )) {
+                db.fail(jobId, lease, "CATALOG_CHANGED", List.of());
+                return;
+            }
             db.complete(
                 jobId,
                 lease,
@@ -81,11 +92,11 @@ public class JobSkillProficiencyService {
                     "source_hash",
                     job.get("raw_content_hash"),
                     "rubric_version",
-                    SkillRubric.get().rubricVersion(),
+                    rubricVersion,
                     "catalog_version",
-                    SkillCatalog.get().version(),
+                    catalogVersion,
                     "results",
-                    analyze(job, uuid(job.get("actor")), requestDelayMs)
+                    results
                 )
             );
         } catch (RuntimeException failure) {
@@ -93,7 +104,7 @@ public class JobSkillProficiencyService {
             if ("AI returned invalid skill proficiency evidence".equals(failure.getMessage()))
                 error = "INVALID_EVIDENCE";
             LOG.warn("JD proficiency analysis failed for job {} ({})", jobId, error);
-            db.fail(jobId, lease, error);
+            db.fail(jobId, lease, error, diagnostics);
         }
     }
 
@@ -104,14 +115,15 @@ public class JobSkillProficiencyService {
             "rubric_version",
             SkillRubric.get().rubricVersion(),
             "results",
-            analyze(fields("raw_content", jd), actor, 0)
+            analyze(fields("raw_content", jd), actor, 0, new ArrayList<>())
         );
     }
 
     private List<Map<String, Object>> analyze(
         Map<String, Object> job,
         UUID actor,
-        long batchDelayMs) {
+        long batchDelayMs,
+        List<Map<String, Object>> diagnostics) {
         var candidates = new ArrayList<>(JobSkillProficiency.candidates(job).values());
         var results = new ArrayList<Map<String, Object>>();
         for (int start = 0; start < candidates.size(); start += SKILLS_PER_REQUEST) {
@@ -125,9 +137,25 @@ public class JobSkillProficiencyService {
             }
             var batch = candidates.subList(start, Math.min(candidates.size(), start + SKILLS_PER_REQUEST));
             var response = ai.generateForUser(actor, FEATURE, JobSkillProficiency.input(job, batch));
+            diagnostics.addAll(JobSkillProficiency.missingResults(batch, response));
             try {
                 results.addAll(JobSkillProficiency.validate(batch, response));
-            } catch (IllegalArgumentException failure) {
+            } catch (JobSkillProficiency.InvalidResult failure) {
+                var candidate = failure.candidate();
+                diagnostics.add(
+                    fields(
+                        "code",
+                        "INVALID_RESULT",
+                        "skillId",
+                        candidate == null ? null : candidate.skill().id(),
+                        "skillName",
+                        candidate == null ? null : candidate.skill().name(),
+                        "evidence",
+                        candidate == null ? null : candidate.clauses().getFirst().get("text"),
+                        "detail",
+                        failure.getMessage()
+                    )
+                );
                 LOG.warn(
                     "JD proficiency response validation failed for job {}: {}",
                     job.get("id"),

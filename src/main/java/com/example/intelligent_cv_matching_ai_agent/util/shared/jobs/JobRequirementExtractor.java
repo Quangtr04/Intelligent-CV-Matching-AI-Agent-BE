@@ -15,8 +15,6 @@ public final class JobRequirementExtractor {
 
     public static final String VERSION = "requirements-v6";
 
-    private static final SkillCatalog CATALOG = SkillCatalog.get();
-
     private static final Map<String, Pattern> PATTERNS = new java.util.concurrent.ConcurrentHashMap<>();
 
     public record Skill(
@@ -86,15 +84,16 @@ public final class JobRequirementExtractor {
 
     public static List<SkillMention> mentions(
         String text) {
-        return CATALOG.mentions(text).stream().map(m -> new SkillMention(m.skill().name(), m.start(), m.end()))
-            .toList();
+        return SkillCatalog.get().mentions(text).stream()
+            .map(m -> new SkillMention(m.skill().name(), m.start(), m.end())).toList();
     }
 
     public static List<Skill> recognize(
         String text) {
+        SkillCatalog catalog = SkillCatalog.get();
         Set<String> literal = new HashSet<>();
-        CATALOG.mentions(text).forEach(m -> literal.add(m.skill().id()));
-        return CATALOG.recognize(text).stream()
+        catalog.mentions(text).forEach(m -> literal.add(m.skill().id()));
+        return catalog.recognize(text).stream()
             .map(
                 skill -> new Skill(
                     skill.name(),
@@ -118,11 +117,12 @@ public final class JobRequirementExtractor {
         collect(explicit, "EXPLICIT", explicitRows);
         Set<String> qualified = new HashSet<>();
         rows.values().stream().filter(row -> !row.importance.equals("RESPONSIBILITY"))
-            .flatMap(row -> row.skills.stream()).forEach(skill -> qualified.add(CATALOG.comparisonKey(skill.name)));
+            .flatMap(row -> row.skills.stream())
+            .forEach(skill -> qualified.add(SkillCatalog.get().comparisonKey(skill.name)));
         for (var entry : explicitRows.entrySet()) {
             Requirement row = entry.getValue();
-            var additional =
-                row.skills.stream().filter(skill -> !qualified.contains(CATALOG.comparisonKey(skill.name))).toList();
+            var additional = row.skills.stream()
+                .filter(skill -> !qualified.contains(SkillCatalog.get().comparisonKey(skill.name))).toList();
             if (!additional.isEmpty() || row.skills.isEmpty()) {
                 rows.putIfAbsent(
                     "explicit:" + entry.getKey(),
@@ -150,7 +150,7 @@ public final class JobRequirementExtractor {
             List.copyOf(rows.values()),
             recognized,
             review,
-            CATALOG.version()
+            SkillCatalog.get().version()
         );
     }
 
@@ -158,7 +158,7 @@ public final class JobRequirementExtractor {
         Map<String, Object> job) {
         Object snapshot = job.get("requirement_extraction");
         if (snapshot instanceof Map<?, ?> data
-            && (VERSION.equals(data.get("version")) && CATALOG.version().equals(data.get("catalogVersion"))
+            && (VERSION.equals(data.get("version")) && SkillCatalog.get().version().equals(data.get("catalogVersion"))
                 || Boolean.TRUE.equals(job.get("requirement_extraction_verified")))) {
             var saved =
                 tools.jackson.databind.json.JsonMapper.builder().build().convertValue(snapshot, Extraction.class);
@@ -185,6 +185,11 @@ public final class JobRequirementExtractor {
                 saved.catalogVersion()
             );
         }
+        return fromSource(job);
+    }
+
+    public static Extraction fromSource(
+        Map<String, Object> job) {
         String original =
             com.example.intelligent_cv_matching_ai_agent.util.shared.Values.text(job.get("original_content"));
         if (original.isBlank())

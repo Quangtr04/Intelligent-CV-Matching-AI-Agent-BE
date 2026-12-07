@@ -3,6 +3,7 @@ package com.example.intelligent_cv_matching_ai_agent.controller.admin.jobs;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.repository.shared.jobs.JobSkillProficiencyRepository;
 import com.example.intelligent_cv_matching_ai_agent.security.shared.CurrentUser;
+import com.example.intelligent_cv_matching_ai_agent.service.admin.jobs.JobSkillDiagnostics;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -43,6 +44,22 @@ public class JobSkillProficiencyMonitorController {
         if (!STATES.contains(status))
             throw ApiException.badRequest("Invalid Skill Rubric status");
         return fields("counts", db.statusCounts(), "jobs", db.statusJobs(status, pageSize(limit), offset(offset)));
+    }
+
+    @GetMapping("/{jobId}/diagnostics")
+    public Map<String, Object> diagnostics(
+        @PathVariable
+        UUID jobId) {
+        user.requireStaffOrOperationsRole();
+        return JobSkillDiagnostics.forJob(db.diagnosticJob(jobId));
+    }
+
+    @PostMapping("/{jobId}/reanalyze")
+    public Map<String, Object> reanalyze(
+        @PathVariable
+        UUID jobId) {
+        user.requireRole("ADMIN");
+        return fields("queued", db.reanalyze(jobId));
     }
 
     @PostMapping("/retry-failed")

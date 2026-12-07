@@ -111,6 +111,7 @@ app:
     salary-exchange:
       enabled: ${SALARY_EXCHANGE_ENABLED:true}
       url: ${SALARY_EXCHANGE_URL:https://open.er-api.com/v6/latest/USD}
+    skill-data-directory: ${JOB_SKILL_DATA_DIRECTORY:}
     skill-proficiency:
       enabled: ${JOB_SKILL_PROFICIENCY_ENABLED:true}
       fixed-delay-ms: ${JOB_SKILL_PROFICIENCY_FIXED_DELAY_MS:20000}

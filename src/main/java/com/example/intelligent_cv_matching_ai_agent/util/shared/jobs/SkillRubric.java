@@ -46,11 +46,16 @@ public record SkillRubric(
 
     private static final class Catalog {
 
-        private static final SkillRubric INSTANCE = load();
+        private static volatile SkillRubric INSTANCE = load();
     }
 
     public static SkillRubric get() {
         return Catalog.INSTANCE;
+    }
+
+    public static void use(
+        SkillRubric rubric) {
+        Catalog.INSTANCE = rubric;
     }
 
     public Rubric select(
@@ -74,30 +79,35 @@ public record SkillRubric(
         try (var source = SkillRubric.class.getResourceAsStream("/catalogs/skill-rubric.json")) {
             if (source == null)
                 throw new IllegalStateException("Skill rubric is missing");
-            SkillRubric catalog = JsonMapper.builder().build().readValue(source, SkillRubric.class);
-            if (catalog.rubricVersion().isBlank())
-                throw new IllegalStateException("Skill rubric version is missing");
-            var ids = new HashSet<String>();
-            var domains = new HashSet<String>();
-            var rubrics = new java.util.ArrayList<>(catalog.rubrics());
-            rubrics.add(catalog.defaultRubric());
-            for (Rubric rubric : rubrics) {
-                if (!domains.add(rubric.domain()))
-                    throw new IllegalStateException("Duplicate domain rubric " + rubric.domain());
-            }
-            rubrics.addAll(catalog.skillRubrics().values());
-            for (Rubric rubric : rubrics) {
-                if (!ids.add(rubric.id()) || rubric.levels().size() != 5)
-                    throw new IllegalStateException("Invalid skill rubric " + rubric.id());
-                for (int index = 0; index < 5; index++) {
-                    if (rubric.level(index).level() != index
-                        || !rubric.level(index).label().equals(catalog.defaultRubric().level(index).label()))
-                        throw new IllegalStateException("Invalid level in skill rubric " + rubric.id());
-                }
-            }
-            return catalog;
+            return read(source.readAllBytes());
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot load skill rubric", failure);
         }
+    }
+
+    public static SkillRubric read(
+        byte[] source) {
+        SkillRubric catalog = JsonMapper.builder().build().readValue(source, SkillRubric.class);
+        if (catalog.rubricVersion().isBlank())
+            throw new IllegalStateException("Skill rubric version is missing");
+        var ids = new HashSet<String>();
+        var domains = new HashSet<String>();
+        var rubrics = new java.util.ArrayList<>(catalog.rubrics());
+        rubrics.add(catalog.defaultRubric());
+        for (Rubric rubric : rubrics) {
+            if (!domains.add(rubric.domain()))
+                throw new IllegalStateException("Duplicate domain rubric " + rubric.domain());
+        }
+        rubrics.addAll(catalog.skillRubrics().values());
+        for (Rubric rubric : rubrics) {
+            if (!ids.add(rubric.id()) || rubric.levels().size() != 5)
+                throw new IllegalStateException("Invalid skill rubric " + rubric.id());
+            for (int index = 0; index < 5; index++) {
+                if (rubric.level(index).level() != index
+                    || !rubric.level(index).label().equals(catalog.defaultRubric().level(index).label()))
+                    throw new IllegalStateException("Invalid level in skill rubric " + rubric.id());
+            }
+        }
+        return catalog;
     }
 }
