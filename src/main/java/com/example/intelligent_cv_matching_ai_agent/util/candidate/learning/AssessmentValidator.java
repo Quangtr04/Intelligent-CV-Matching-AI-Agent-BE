@@ -47,7 +47,7 @@ public final class AssessmentValidator {
             Map<String, Object> options = object(q.get("options"));
             if (!options.keySet().equals(Set.of("A", "B", "C", "D"))
                 || options.values().stream().anyMatch(v -> !(v instanceof String s) || s.isBlank() || s.length() > 2000)
-                || !(q.get("correct_option") instanceof String correct) || !options.containsKey(correct))
+                || !(q.get("correct_option") instanceof String correct) || !correct.matches("(?=.{1,3}$)A?B?C?D?"))
                 throw new ApiException(502, "Invalid answer choices");
             if (options.values().stream().map(v -> SkillNames.normalize((String) v)).distinct().count() != 4)
                 throw new ApiException(502, "Assessment answer choices must be distinct");

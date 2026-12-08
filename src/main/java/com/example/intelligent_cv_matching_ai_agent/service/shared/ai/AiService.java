@@ -425,6 +425,13 @@ public class AiService {
             if (system.isEmpty())
                 throw new ApiException(503, "Configure and activate the " + promptFeature + " prompt in Admin");
 
+            if (configuredAssessment) {
+                system += "\n\nAssessment answer format takes precedence over any earlier single-answer rule. "
+                    + "Exactly two questions must have two or three correct options; the others have one. "
+                    + "Return correct_option as sorted distinct labels without separators, for example AC. "
+                    + "On multi-answer questions, tell the candidate to select all correct options.";
+            }
+
             Map<String, Object> payload = new LinkedHashMap<>(input);
             payload.put("response_language", AiResponseData.requestedLanguage(input));
             payload.put("response_schema", schema);
@@ -511,6 +518,9 @@ public class AiService {
             phase = GenerationPhase.VALIDATION;
             if (validateOutput) {
                 AiResponseData.validate(feature, result);
+                if (configuredAssessment) {
+                    AiResponseData.validateAssessmentAnswerMix(result);
+                }
                 if ("JOB_ATS".equals(feature) && input.containsKey("jd_text"))
                     AiResponseData.validateAtsDimensions(result);
                 if ("CV_ANALYZE".equals(feature)) {

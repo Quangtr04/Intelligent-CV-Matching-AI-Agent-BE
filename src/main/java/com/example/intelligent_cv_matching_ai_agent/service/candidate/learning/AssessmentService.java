@@ -563,12 +563,23 @@ public class AssessmentService {
             throw ApiException.conflict("Assessment already submitted");
         if (expired(session))
             throw ApiException.conflict("Assessment time has expired");
-        if (!Set.of("A", "B", "C", "D").contains(selected))
-            throw ApiException.badRequest("Answer must be A, B, C or D");
+        var question = db.getAssessmentQuestionsById(questionId, sessionId);
+        boolean multiple = Boolean.TRUE.equals(question.get("multiple_answers"));
+        if (selected == null || !selected.matches(multiple ? "[ABCD]{0,4}" : "[ABCD]")) {
+            throw ApiException.badRequest("Invalid answer options");
+        }
+        char[] labels = selected.toCharArray();
+        java.util.Arrays.sort(labels);
+        selected = new String(labels);
+        if (!selected.matches("A?B?C?D?")) {
+            throw ApiException.badRequest("Answer options must be distinct");
+        }
 
-        db.getAssessmentQuestionsById(questionId, sessionId);
-
-        db.updateAssessmentAnswers(sessionId, questionId, selected);
+        if (selected.isEmpty()) {
+            db.deleteAssessmentAnswer(sessionId, questionId);
+        } else {
+            db.updateAssessmentAnswers(sessionId, questionId, selected);
+        }
 
         return Map.of("question_id", questionId, "selected_option", selected);
     }

@@ -8,8 +8,8 @@ import java.util.UUID;
 public record AssessmentAnswerRequest(
     @NotNull
     UUID questionId,
-    @NotBlank
-    @Pattern(regexp = "[ABCD]")
+    @NotNull
+    @Pattern(regexp = "[ABCD]{0,4}")
     String selectedOption
 ) {
 }

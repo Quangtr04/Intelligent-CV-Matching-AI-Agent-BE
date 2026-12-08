@@ -56,7 +56,7 @@ public final class AiResponseData {
                 + "improvement_suggestions:[string],dimension_scores:{skills:number_0_to_100_or_null,"
                 + "experience:number_0_to_100_or_null,education:number_0_to_100_or_null}}");
             case "ASSESSMENT_GENERATE" -> ("{questions:[{part:1_or_2,question_text:string,options:{A:string,"
-                + "B:string,C:string,D:string},correct_option:A_B_C_or_D,"
+                + "B:string,C:string,D:string},correct_option:sorted_string_of_one_to_three_distinct_labels_A_through_D,"
                 + "related_skill_name:string,jd_evidence:string,cv_evidence:string," + "explanation:string}]}");
             case "ROADMAP_GENERATE" -> ("{title:string,estimated_total_hours:integer,summary:string,"
                 + "nodes:[{skill_name:string,description:string,estimated_hours:integer,"
@@ -155,6 +155,26 @@ public final class AiResponseData {
                 string(result, "currency");
             }
             default -> throw new IllegalArgumentException("Unsupported feature");
+        }
+    }
+
+    public static void validateAssessmentAnswerMix(
+        Map<String, Object> result) {
+        if (!(result.get("questions") instanceof List<?> questions)) {
+            throw new IllegalArgumentException("Invalid assessment questions");
+        }
+        long multiple = 0;
+        for (Object value : questions) {
+            if (!(value instanceof Map<?, ?> question) || !(question.get("correct_option") instanceof String key)
+                || !key.matches("(?=.{1,3}$)A?B?C?D?")) {
+                throw new IllegalArgumentException("Invalid assessment answer key");
+            }
+            if (key.length() > 1) {
+                multiple++;
+            }
+        }
+        if (multiple != 2) {
+            throw new IllegalArgumentException("Assessment must contain exactly two multiple-answer questions");
         }
     }
 

@@ -458,6 +458,7 @@ class AssessmentJdIntegrationTests {
         when(ai.assessmentQuestionCount()).thenReturn(9);
         var generated = questions("Java");
         generated.remove(4);
+        generated.getFirst().put("correct_option", "AC");
         when(ai.generate(eq("ASSESSMENT_GENERATE"), anyMap())).thenAnswer(call -> {
             Map<?, ?> input = call.getArgument(1);
             assertEquals(9, input.get("question_count"));
@@ -468,8 +469,18 @@ class AssessmentJdIntegrationTests {
         assertEquals(810, session.get("time_limit_seconds"));
         assertNotNull(session.get("expires_at"));
         var question = (Map<?, ?>) ((List<?>) session.get("questions")).getFirst();
-        String answer = mapper.writeValueAsString(Map.of("questionId", question.get("id"), "selectedOption", "A"));
+        assertEquals(true, question.get("multiple_answers"));
+        assertFalse(question.containsKey("correct_option"));
         String base = "/api/v1/assessments/" + id;
+        for (String selected : List.of("A", "", "CA")) {
+            mvc.perform(
+                put(base + "/answers").header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(Map.of("questionId", question.get("id"), "selectedOption", selected))
+                    )
+            ).andExpect(status().isOk());
+        }
+        String answer = mapper.writeValueAsString(Map.of("questionId", question.get("id"), "selectedOption", "CA"));
 
         mvc.perform(
             put(base + "/answers").header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)

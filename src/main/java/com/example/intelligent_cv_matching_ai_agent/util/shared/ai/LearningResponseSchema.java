@@ -36,7 +36,15 @@ final class LearningResponseSchema {
                 options.put(label, textSchema(1, 120));
             fields.put("options", objectSchema(options));
             fields.put("explanation", textSchema(1, 200));
-            fields.put("correct_option", Map.of("type", "string", "enum", List.of("A", "B", "C", "D")));
+            fields.put(
+                "correct_option",
+                Map.of(
+                    "type",
+                    "string",
+                    "enum",
+                    List.of("A", "B", "C", "D", "AB", "AC", "AD", "BC", "BD", "CD", "ABC", "ABD", "ACD", "BCD")
+                )
+            );
             fields.put("jd_evidence", textSchema(8, 250));
             if (input.containsKey("resume")) {
                 fields.put("cv_evidence", textSchema(0, 250));

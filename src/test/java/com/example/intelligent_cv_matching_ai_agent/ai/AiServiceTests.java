@@ -1084,7 +1084,7 @@ class AiServiceTests {
                     "options",
                     Map.of("A", "First", "B", "Second", "C", "Third", "D", "Fourth"),
                     "correct_option",
-                    "A",
+                    index < 2 ? "AC" : "A",
                     "related_skill_name",
                     "Docker",
                     "jd_evidence",
