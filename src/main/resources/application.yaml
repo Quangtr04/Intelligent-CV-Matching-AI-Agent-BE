@@ -68,6 +68,15 @@ spring:
         model: ${AI_CHAT_MODEL:gemini-2.5-flash-lite}
         temperature: ${AI_CHAT_TEMPERATURE:0.2}
         max-tokens: ${AI_MAX_OUTPUT_TOKENS:2000}
+    anthropic:
+      api-key: ${GEMINI_CHAT_API_KEY:${GEMINI_API_KEY:}}
+      base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
+      timeout: ${AI_REQUEST_TIMEOUT:PT2M}
+      max-retries: 0
+      chat:
+        model: ${AI_CHAT_MODEL:gemini-2.5-flash-lite}
+        max-tokens: ${AI_MAX_OUTPUT_TOKENS:2000}
+        temperature: ${AI_CHAT_TEMPERATURE:0.2}
     vectorstore:
       qdrant:
         enabled: ${QDRANT_VECTORSTORE_ENABLED}
