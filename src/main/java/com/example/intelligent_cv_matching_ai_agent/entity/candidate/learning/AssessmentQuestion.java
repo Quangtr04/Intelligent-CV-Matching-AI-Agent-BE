@@ -63,7 +63,7 @@ public class AssessmentQuestion {
     private Object options;
 
     @JsonProperty("correct_option")
-    @Column(name = "correct_option", nullable = true, length = 1)
+    @Column(name = "correct_option", nullable = true, length = 4)
     private String correctOption;
 
     @JsonProperty("related_skill_id")

@@ -46,7 +46,7 @@ public class AssessmentAnswer {
     private UUID questionId;
 
     @JsonProperty("selected_option")
-    @Column(name = "selected_option", nullable = true, length = 1)
+    @Column(name = "selected_option", nullable = true, length = 4)
     private String selectedOption;
 
     @JsonProperty("is_correct")

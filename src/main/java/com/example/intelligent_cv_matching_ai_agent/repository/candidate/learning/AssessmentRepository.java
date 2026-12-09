@@ -29,12 +29,16 @@ public class AssessmentRepository {
         UUID sessionId,
         boolean completed) {
         if (completed) {
-            return db.list("SELECT * FROM assessment_questions WHERE session_id=? ORDER BY sequence_order", sessionId);
+            return db.list(
+                "SELECT *, length(correct_option)>1 AS multiple_answers "
+                    + "FROM assessment_questions WHERE session_id=? ORDER BY sequence_order",
+                sessionId
+            );
         }
         return db.list(
             ("SELECT id,session_id,sequence_order,part,question_text,options,"
-                + "related_skill_name,cv_evidence FROM assessment_questions WHERE session_id=? ORDER "
-                + "BY sequence_order"),
+                + "related_skill_name,cv_evidence,length(correct_option)>1 AS multiple_answers "
+                + "FROM assessment_questions WHERE session_id=? ORDER " + "BY sequence_order"),
             sessionId
         );
     }
@@ -129,7 +133,11 @@ public class AssessmentRepository {
 
     public Map<String, Object> getAssessmentQuestionsById(
         Object... args) {
-        return db.one("SELECT id FROM assessment_questions WHERE id=? AND session_id=?", args);
+        return db.one(
+            "SELECT id,length(correct_option)>1 AS multiple_answers FROM assessment_questions "
+                + "WHERE id=? AND session_id=?",
+            args
+        );
     }
 
     public int updateAssessmentAnswers(
@@ -140,6 +148,12 @@ public class AssessmentRepository {
                 + "DO UPDATE SET selected_option=EXCLUDED.selected_option," + "answered_at=now()"),
             args
         );
+    }
+
+    public int deleteAssessmentAnswer(
+        UUID sessionId,
+        UUID questionId) {
+        return db.update("DELETE FROM assessment_answers WHERE session_id=? AND question_id=?", sessionId, questionId);
     }
 
     public Object countAssessmentQuestionsBySessionId(

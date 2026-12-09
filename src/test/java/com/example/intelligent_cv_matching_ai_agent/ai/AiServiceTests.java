@@ -1067,6 +1067,10 @@ class AiServiceTests {
 
     @Test
     void jdAssessmentTransmitsTheChosenSkillAllowlistAndItsOwnOutputBudget() {
+        String adminSystem = "Write a skill test for the selected job.";
+        String adminTemplate = "Use exactly one question with multiple correct answers.";
+        when(db.optional(contains("FROM ai_prompt_templates"), eq("ASSESSMENT_GENERATE")))
+            .thenReturn(Optional.of(Map.of("system_prompt", adminSystem, "user_prompt_template", adminTemplate)));
         UUID actor = UUID.randomUUID(), reservation = UUID.randomUUID();
         ChatModel chat = mock(ChatModel.class);
         when(chats.getIfAvailable()).thenReturn(chat);
@@ -1074,17 +1078,17 @@ class AiServiceTests {
         when(user.id()).thenReturn(actor);
         when(entitlement.reserve(eq(actor), eq("ASSESSMENT_GENERATE"), anyInt())).thenReturn(reservation);
         List<Map<String, Object>> questions = new ArrayList<>();
-        for (int index = 0; index < 10; index++)
+        for (int index = 0; index < 9; index++)
             questions.add(
                 Map.of(
                     "part",
-                    index < 5 ? 1 : 2,
+                    index < 4 ? 1 : 2,
                     "question_text",
                     "Docker question " + index,
                     "options",
                     Map.of("A", "First", "B", "Second", "C", "Third", "D", "Fourth"),
                     "correct_option",
-                    "A",
+                    index == 0 ? "AC" : "A",
                     "related_skill_name",
                     "Docker",
                     "jd_evidence",
@@ -1135,8 +1139,7 @@ class AiServiceTests {
                 && options.getResponseFormat().getType() == OpenAiChatModel.ResponseFormat.Type.JSON_OBJECT
                 && prompt.getInstructions().getLast().getText().contains("Docker")
                 && prompt.getInstructions().getLast().getText().contains("jd_skills")
-                && prompt.getInstructions().getFirst().getText().contains("ONE selected job description")
-                && prompt.getInstructions().getFirst().getText().contains("Use established technical knowledge")
+                && prompt.getInstructions().getFirst().getText().equals(adminSystem + "\n\n" + adminTemplate)
                 && Integer.valueOf(4).equals(promptPayload(prompt).get("foundation_question_count"))
                 && promptPayload(prompt).get("response_schema").toString().contains("\"maxItems\":9");
         }));
