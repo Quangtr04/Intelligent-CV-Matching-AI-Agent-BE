@@ -28,6 +28,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.*;
 import org.springframework.ai.chat.metadata.*;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
@@ -521,6 +522,8 @@ class AiServiceTests {
 
     private final ObjectProvider<ChatModel> chats = mock(ObjectProvider.class);
 
+    private final ObjectProvider<AnthropicChatModel> anthropicChats = mock(ObjectProvider.class);
+
     private final ObjectProvider<EmbeddingModel> embeddings = mock(ObjectProvider.class);
 
     private final SqlStore db = mock(SqlStore.class);
@@ -781,6 +784,7 @@ class AiServiceTests {
         String assessmentModel) {
         return new AiService(
             chats,
+            anthropicChats,
             embeddings,
             JsonMapper.builder().build(),
             new AiRepository(db),
@@ -790,6 +794,7 @@ class AiServiceTests {
             recorder,
             enabled,
             "gemini",
+            "openai",
             "test-chat",
             "test-embedding",
             1024,

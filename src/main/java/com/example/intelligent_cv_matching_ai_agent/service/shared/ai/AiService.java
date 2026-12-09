@@ -25,6 +25,8 @@ import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
+import org.springframework.ai.anthropic.AnthropicChatModel;
+import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
@@ -59,6 +61,8 @@ public class AiService {
 
     private final ObjectProvider<ChatModel> chatModels;
 
+    private final ObjectProvider<AnthropicChatModel> anthropicChatModels;
+
     private final ObjectProvider<EmbeddingModel> embeddingModels;
 
     private final ObjectMapper mapper;
@@ -76,6 +80,8 @@ public class AiService {
     private final boolean configured;
 
     private final String provider;
+
+    private final String chatProvider;
 
     private final String model;
 
@@ -104,6 +110,7 @@ public class AiService {
     @Autowired
     public AiService(
         ObjectProvider<ChatModel> chatModels,
+        ObjectProvider<AnthropicChatModel> anthropicChatModels,
         ObjectProvider<EmbeddingModel> embeddingModels,
         ObjectMapper mapper,
         AiRepository db,
@@ -115,6 +122,8 @@ public class AiService {
         boolean configured,
         @Value("${app.ai.provider:gemini}")
         String provider,
+        @Value("${spring.ai.model.chat:openai}")
+        String chatProvider,
         @Value("${spring.ai.openai.chat.model:gemini-2.5-flash-lite}")
         String model,
         @Value("${app.ai.embedding-model:gemini-embedding-001}")
@@ -137,12 +146,14 @@ public class AiService {
             throw new IllegalArgumentException("The embedding model must match the vector(1024) database schema");
 
         this.chatModels = chatModels;
+        this.anthropicChatModels = anthropicChatModels;
         this.embeddingModels = embeddingModels;
         this.mapper = mapper;
         this.db = db;
         this.current = current;
         this.configured = configured;
         this.provider = provider.toLowerCase(Locale.ROOT);
+        this.chatProvider = chatProvider.toLowerCase(Locale.ROOT);
         this.model = model;
         this.embeddingModel = embeddingModel;
         this.embeddingDimensions = embeddingDimensions;
@@ -162,7 +173,9 @@ public class AiService {
     }
 
     public boolean enabled() {
-        return configured && chatModels.getIfAvailable() != null;
+        return configured && ("anthropic".equals(chatProvider)
+            ? anthropicChatModels.getIfAvailable() != null
+            : chatModels.getIfAvailable() != null);
     }
 
     @Autowired
@@ -446,7 +459,7 @@ public class AiService {
                     responseSchema
                 )
             );
-            int inputBudget = geminiTokenCounter == null || roadmap
+            int inputBudget = geminiTokenCounter == null || roadmap || "anthropic".equals(chatProvider)
                 ? system.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
                     + userInput.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + 512
                 : geminiTokenCounter.countPrompt(effective.model(), prompt) + 128;
@@ -601,6 +614,16 @@ public class AiService {
     private ChatOptions chatOptions(
         GenerationSettings effective,
         String responseSchema) {
+        if ("anthropic".equals(chatProvider)) {
+            AnthropicChatOptions.Builder builder =
+                AnthropicChatOptions.builder().model(effective.model()).maxTokens(effective.outputTokens())
+                    .temperature(effective.temperature()).timeout(requestTimeout).maxRetries(0);
+            if (responseSchema != null) {
+                builder.outputSchema(responseSchema);
+            }
+            return builder.build();
+        }
+
         var format = OpenAiChatModel.ResponseFormat.builder();
         if (responseSchema == null) {
             format.type(OpenAiChatModel.ResponseFormat.Type.JSON_OBJECT);
@@ -678,7 +701,7 @@ public class AiService {
     private ChatResponse callChat(
         String feature,
         Prompt prompt) {
-        ChatModel model = chatModels.getObject();
+        ChatModel model = "anthropic".equals(chatProvider) ? anthropicChatModels.getObject() : chatModels.getObject();
         int retries = "ROADMAP_GENERATE".equals(feature) ? 2 : 0;
         for (int attempt = 0;; attempt++) {
             try {
