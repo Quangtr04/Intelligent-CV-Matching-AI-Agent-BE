@@ -158,26 +158,6 @@ public final class AiResponseData {
         }
     }
 
-    public static void validateAssessmentAnswerMix(
-        Map<String, Object> result) {
-        if (!(result.get("questions") instanceof List<?> questions)) {
-            throw new IllegalArgumentException("Invalid assessment questions");
-        }
-        long multiple = 0;
-        for (Object value : questions) {
-            if (!(value instanceof Map<?, ?> question) || !(question.get("correct_option") instanceof String key)
-                || !key.matches("(?=.{1,3}$)A?B?C?D?")) {
-                throw new IllegalArgumentException("Invalid assessment answer key");
-            }
-            if (key.length() > 1) {
-                multiple++;
-            }
-        }
-        if (multiple != 2) {
-            throw new IllegalArgumentException("Assessment must contain exactly two multiple-answer questions");
-        }
-    }
-
     private static void array(
         Map<String, Object> result,
         String key) {
