@@ -100,7 +100,11 @@ class JobSkillProficiencyIntegrationTests {
         }
         assertEquals(1, db.retryFailed());
         assertEquals(0, db.retryFailed());
-        assertEquals(0, db.statusJobs("RETRY", 20, 0).getFirst().get("attempts"));
+        assertEquals(
+            "PENDING",
+            jdbc.queryForObject("SELECT skill_proficiency_status FROM market_job_posts WHERE id=?", String.class, job)
+        );
+        assertEquals(0, db.statusJobs("PENDING", 20, 0).getFirst().get("attempts"));
     }
 
     private static Object skill(

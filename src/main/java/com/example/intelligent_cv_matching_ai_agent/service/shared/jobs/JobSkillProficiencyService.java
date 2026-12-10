@@ -60,6 +60,7 @@ public class JobSkillProficiencyService {
             return;
         String rubricVersion = SkillRubric.get().rubricVersion();
         String catalogVersion = SkillCatalog.get().version();
+        String modelName = ai.model();
         String version = rubricVersion + ":" + catalogVersion + ":" + JobRequirementExtractor.VERSION;
         UUID lease = UUID.randomUUID();
         db.claim(version, lease, fallbackActor).ifPresent(job -> process(job, lease, version));
@@ -74,12 +75,12 @@ public class JobSkillProficiencyService {
         String rubricVersion = SkillRubric.get().rubricVersion();
         String catalogVersion = SkillCatalog.get().version();
         try {
-            var results = analyze(job, uuid(job.get("actor")), requestDelayMs, diagnostics);
+            var results = analyze(job, uuid(job.get("actor")), requestDelayMs, diagnostics, jobId, lease);
             if (!version.equals(
                 SkillRubric.get().rubricVersion() + ":" + SkillCatalog.get().version() + ":"
                     + JobRequirementExtractor.VERSION
             )) {
-                db.fail(jobId, lease, "CATALOG_CHANGED", List.of());
+                db.fail(jobId, lease, "CATALOG_CHANGED", List.of(), ai.model(), ai.provider());
                 return;
             }
             db.complete(
@@ -95,6 +96,8 @@ public class JobSkillProficiencyService {
                     rubricVersion,
                     "catalog_version",
                     catalogVersion,
+                    "model_name",
+                    modelName,
                     "results",
                     results
                 )
@@ -104,7 +107,7 @@ public class JobSkillProficiencyService {
             if ("AI returned invalid skill proficiency evidence".equals(failure.getMessage()))
                 error = "INVALID_EVIDENCE";
             LOG.warn("JD proficiency analysis failed for job {} ({})", jobId, error);
-            db.fail(jobId, lease, error, diagnostics);
+            db.fail(jobId, lease, error, diagnostics, ai.model(), ai.provider());
         }
     }
 
@@ -115,7 +118,7 @@ public class JobSkillProficiencyService {
             "rubric_version",
             SkillRubric.get().rubricVersion(),
             "results",
-            analyze(fields("raw_content", jd), actor, 0, new ArrayList<>())
+            analyze(fields("raw_content", jd), actor, 0, new ArrayList<>(), null, null)
         );
     }
 
@@ -123,9 +126,12 @@ public class JobSkillProficiencyService {
         Map<String, Object> job,
         UUID actor,
         long batchDelayMs,
-        List<Map<String, Object>> diagnostics) {
+        List<Map<String, Object>> diagnostics,
+        UUID jobId,
+        UUID lease) {
         var candidates = new ArrayList<>(JobSkillProficiency.candidates(job).values());
         var results = new ArrayList<Map<String, Object>>();
+        int batchCount = (candidates.size() + SKILLS_PER_REQUEST - 1) / SKILLS_PER_REQUEST;
         for (int start = 0; start < candidates.size(); start += SKILLS_PER_REQUEST) {
             if (start > 0 && batchDelayMs > 0) {
                 try {
@@ -136,10 +142,58 @@ public class JobSkillProficiencyService {
                 }
             }
             var batch = candidates.subList(start, Math.min(candidates.size(), start + SKILLS_PER_REQUEST));
+            if (jobId != null && lease != null) {
+                db.updateProgress(
+                    jobId,
+                    lease,
+                    fields(
+                        "phase",
+                        "ANALYZING",
+                        "completed_skill_count",
+                        start,
+                        "total_skill_count",
+                        candidates.size(),
+                        "batch_index",
+                        start / SKILLS_PER_REQUEST + 1,
+                        "batch_count",
+                        batchCount,
+                        "model_name",
+                        ai.model(),
+                        "provider",
+                        ai.provider(),
+                        "current_skills",
+                        batch.stream().map(candidate -> candidate.skill().name()).toList()
+                    )
+                );
+            }
             var response = ai.generateForUser(actor, FEATURE, JobSkillProficiency.input(job, batch));
             diagnostics.addAll(JobSkillProficiency.missingResults(batch, response));
             try {
                 results.addAll(JobSkillProficiency.validate(batch, response));
+                if (jobId != null && lease != null && start + batch.size() < candidates.size()) {
+                    db.updateProgress(
+                        jobId,
+                        lease,
+                        fields(
+                            "phase",
+                            "WAITING",
+                            "completed_skill_count",
+                            start + batch.size(),
+                            "total_skill_count",
+                            candidates.size(),
+                            "batch_index",
+                            start / SKILLS_PER_REQUEST + 2,
+                            "batch_count",
+                            batchCount,
+                            "model_name",
+                            ai.model(),
+                            "provider",
+                            ai.provider(),
+                            "current_skills",
+                            List.of()
+                        )
+                    );
+                }
             } catch (JobSkillProficiency.InvalidResult failure) {
                 var candidate = failure.candidate();
                 diagnostics.add(

@@ -124,7 +124,7 @@ public class AiService {
         String provider,
         @Value("${spring.ai.model.chat:openai}")
         String chatProvider,
-        @Value("${spring.ai.openai.chat.model:gemini-2.5-flash-lite}")
+        @Value("${spring.ai.openai.chat.model:gemini-4-hydrogen}")
         String model,
         @Value("${app.ai.embedding-model:gemini-embedding-001}")
         String embeddingModel,
@@ -136,7 +136,7 @@ public class AiService {
         int assessmentMaxOutputTokens,
         @Value("${app.ai.learning-max-output-tokens:4000}")
         int learningMaxOutputTokens,
-        @Value("${app.ai.assessment-model:gemini-2.5-flash-lite}")
+        @Value("${app.ai.assessment-model:gemini-4-hydrogen}")
         String assessmentModel,
         @Value("${spring.ai.openai.chat.temperature:0.2}")
         double chatTemperature) {
