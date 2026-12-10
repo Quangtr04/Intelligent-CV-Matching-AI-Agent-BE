@@ -65,7 +65,7 @@ spring:
       timeout: ${AI_REQUEST_TIMEOUT:PT2M}
       max-retries: 0
       chat:
-        model: ${AI_CHAT_MODEL:gemini-2.5-flash-lite}
+        model: ${AI_CHAT_MODEL:gemini-4-hydrogen}
         temperature: ${AI_CHAT_TEMPERATURE:0.2}
         max-tokens: ${AI_MAX_OUTPUT_TOKENS:2000}
     anthropic:
@@ -74,7 +74,7 @@ spring:
       timeout: ${AI_REQUEST_TIMEOUT:PT2M}
       max-retries: 0
       chat:
-        model: ${AI_CHAT_MODEL:gemini-2.5-flash-lite}
+        model: ${AI_CHAT_MODEL:gemini-4-hydrogen}
         max-tokens: ${AI_MAX_OUTPUT_TOKENS:2000}
         temperature: ${AI_CHAT_TEMPERATURE:0.2}
     vectorstore:
@@ -193,7 +193,7 @@ app:
     embedding-dimensions: ${AI_EMBEDDING_DIMENSIONS:1024}
     max-output-tokens: ${AI_MAX_OUTPUT_TOKENS}
     assessment-max-output-tokens: ${AI_ASSESSMENT_MAX_OUTPUT_TOKENS:12000}
-    assessment-model: ${AI_ASSESSMENT_MODEL:gemini-2.5-flash-lite}
+    assessment-model: ${AI_ASSESSMENT_MODEL:gemini-4-hydrogen}
     request-timeout: ${AI_REQUEST_TIMEOUT:PT2M}
     learning-max-output-tokens: ${AI_LEARNING_MAX_OUTPUT_TOKENS:4000}
   ocr:
