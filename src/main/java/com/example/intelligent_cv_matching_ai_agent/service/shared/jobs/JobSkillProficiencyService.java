@@ -74,6 +74,7 @@ public class JobSkillProficiencyService {
         var diagnostics = new ArrayList<Map<String, Object>>();
         String rubricVersion = SkillRubric.get().rubricVersion();
         String catalogVersion = SkillCatalog.get().version();
+        String modelName = ai.model();
         try {
             var results = analyze(job, uuid(job.get("actor")), requestDelayMs, diagnostics, jobId, lease);
             if (!version.equals(

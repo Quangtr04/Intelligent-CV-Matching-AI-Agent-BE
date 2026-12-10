@@ -60,8 +60,7 @@ public class JobSkillProficiencyRepository {
             "SELECT j.id,j.original_content,j.raw_content,j.raw_content_hash,j.parsed_requirements,"
                 + "j.requirement_extraction,j.requirement_extraction_verified,j.skill_proficiency_analysis,"
                 + "j.skill_proficiency_status,j.skill_proficiency_diagnostics,j.skill_proficiency_progress "
-                + "FROM market_job_posts j WHERE " + ACTIVE
-                + " AND j.id=?",
+                + "FROM market_job_posts j WHERE " + ACTIVE + " AND j.id=?",
             jobId
         );
     }
@@ -87,8 +86,8 @@ public class JobSkillProficiencyRepository {
                 + "AND u.role IN ('ADMIN','MANAGER') AND (u.id=j.created_by_user_id OR u.id=?) "
                 + "ORDER BY (u.id=j.created_by_user_id) DESC NULLS LAST LIMIT 1) a ON true "
                 + "WHERE j.status='ACTIVE' AND (j.valid_through IS NULL OR j.valid_through>now())), "
-                + "candidate AS (SELECT i.* FROM inputs i JOIN market_job_posts j ON j.id=i.id "
-                + "WHERE ((" + STATE + "='PENDING' OR j.skill_proficiency_input_key IS DISTINCT FROM i.input_key) "
+                + "candidate AS (SELECT i.* FROM inputs i JOIN market_job_posts j ON j.id=i.id " + "WHERE ((" + STATE
+                + "='PENDING' OR j.skill_proficiency_input_key IS DISTINCT FROM i.input_key) "
                 + "AND (j.skill_proficiency_lease IS NULL OR j.skill_proficiency_retry_at<=now())) "
                 + "OR (j.skill_proficiency_status IN ('PROCESSING','RETRY') AND j.skill_proficiency_retry_at<=now()) "
                 + "ORDER BY (j.skill_proficiency_status IS NULL AND j.skill_proficiency_updated_at IS NOT NULL) "
@@ -98,8 +97,7 @@ public class JobSkillProficiencyRepository {
                 + "skill_proficiency_input_key=c.input_key,skill_proficiency_lease=?, "
                 + "skill_proficiency_status='PROCESSING',skill_proficiency_retry_at=now()+interval '10 minutes', "
                 + "skill_proficiency_updated_at=now(),skill_proficiency_error=NULL,skill_proficiency_diagnostics=NULL,"
-                + "skill_proficiency_progress=NULL "
-                + "FROM candidate c WHERE j.id=c.id RETURNING j.*,c.actor",
+                + "skill_proficiency_progress=NULL " + "FROM candidate c WHERE j.id=c.id RETURNING j.*,c.actor",
             version,
             fallbackActor,
             lease
@@ -112,10 +110,7 @@ public class JobSkillProficiencyRepository {
 
     public int retry(
         UUID jobId) {
-        return db.update(
-            retrySql() + "j.id=? AND j.skill_proficiency_status IN ('FAILED','RETRY')",
-            jobId
-        );
+        return db.update(retrySql() + "j.id=? AND j.skill_proficiency_status IN ('FAILED','RETRY')", jobId);
     }
 
     private static String retrySql() {
@@ -187,8 +182,7 @@ public class JobSkillProficiencyRepository {
                 + "skill_proficiency_status=CASE WHEN skill_proficiency_attempts>=3 THEN 'FAILED' ELSE 'RETRY' END, "
                 + "skill_proficiency_retry_at=now()+make_interval(secs=>60*skill_proficiency_attempts), "
                 + "skill_proficiency_updated_at=now(),skill_proficiency_error=?,skill_proficiency_diagnostics=?::jsonb,"
-                + "skill_proficiency_progress=?::jsonb "
-                + "WHERE id=? AND skill_proficiency_lease=?",
+                + "skill_proficiency_progress=?::jsonb " + "WHERE id=? AND skill_proficiency_lease=?",
             errorCode,
             db.json(diagnostics),
             progress,
