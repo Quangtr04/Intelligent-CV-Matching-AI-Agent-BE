@@ -1640,4 +1640,20 @@ class AiServiceTests {
         );
         verifyNoInteractions(user, entitlement);
     }
+
+    @Test
+    void jsonPayloadUnwrapsFencedOrPrefacedModelJson() {
+        assertEquals("{\"answer\":\"ok\"}", AiService.jsonPayload("{\"answer\":\"ok\"}"));
+        assertEquals("{\"answer\":\"ok\"}", AiService.jsonPayload("```json\n{\"answer\":\"ok\"}\n```"));
+        assertEquals("{\"answer\":\"ok\"}", AiService.jsonPayload("Here is the review:\n{\"answer\":\"ok\"}"));
+        assertEquals("not json", AiService.jsonPayload("not json"));
+    }
+
+    @Test
+    void truncatedFinishRecognizesOpenAiAndAnthropicReasons() {
+        assertTrue(AiService.truncatedFinish("length"));
+        assertTrue(AiService.truncatedFinish("max_tokens"));
+        assertFalse(AiService.truncatedFinish("stop"));
+        assertFalse(AiService.truncatedFinish(null));
+    }
 }

@@ -11,6 +11,7 @@ import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AssessmentQue
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvAnalysisLanguage;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiRuntimeSettings;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvSupportResponseSchema;
+import com.anthropic.errors.AnthropicServiceException;
 import com.openai.errors.OpenAIServiceException;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -501,7 +502,7 @@ public class AiService {
                 throw new IllegalStateException("Model returned an empty result");
 
             outputTruncated = response.getResult().getMetadata() != null
-                && "length".equalsIgnoreCase(response.getResult().getMetadata().getFinishReason());
+                && truncatedFinish(response.getResult().getMetadata().getFinishReason());
             if (outputTruncated && "ROADMAP_GENERATE".equals(feature)) {
                 throw new IllegalArgumentException("Roadmap output reached the provider token limit");
             }
@@ -520,7 +521,7 @@ public class AiService {
                 throw new IllegalArgumentException("Model output is empty or too large");
 
             phase = GenerationPhase.JSON;
-            Map<String, Object> result = mapper.readValue(output, Map.class);
+            Map<String, Object> result = mapper.readValue(jsonPayload(output), Map.class);
             phase = GenerationPhase.VALIDATION;
             if (validateOutput) {
                 AiResponseData.validate(feature, result);
@@ -662,6 +663,27 @@ public class AiService {
         };
     }
 
+    /** OpenAI-compatible APIs report "length"; Anthropic-compatible gateways report "max_tokens". */
+    public static boolean truncatedFinish(
+        String finishReason) {
+        return "length".equalsIgnoreCase(finishReason) || "max_tokens".equalsIgnoreCase(finishReason);
+    }
+
+    /**
+     * Anthropic-compatible chat has no JSON response mode, so models may wrap the JSON object in a Markdown code
+     * fence or add a short preface. Keep only the outermost JSON object; plain JSON is returned unchanged.
+     */
+    public static String jsonPayload(
+        String output) {
+        String text = output.strip();
+        if (text.startsWith("{") && text.endsWith("}")) {
+            return text;
+        }
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        return start >= 0 && end > start ? text.substring(start, end + 1) : text;
+    }
+
     private static String generationFailure(
         String feature,
         GenerationPhase phase,
@@ -731,6 +753,9 @@ public class AiService {
         Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
             if (cause instanceof OpenAIServiceException provider) {
+                return provider.statusCode();
+            }
+            if (cause instanceof AnthropicServiceException provider) {
                 return provider.statusCode();
             }
             if (cause instanceof RestClientResponseException response) {
