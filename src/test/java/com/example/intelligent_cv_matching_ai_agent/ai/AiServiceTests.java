@@ -49,6 +49,39 @@ class AiServiceTests {
     }
 
     @Test
+    void jdTailoringUsesTheFactsPromptWithExistingBuilderQuota() {
+        UUID actor = UUID.randomUUID();
+        ChatModel chat = mock(ChatModel.class);
+        when(chats.getIfAvailable()).thenReturn(chat);
+        when(chats.getObject()).thenReturn(chat);
+        when(user.id()).thenReturn(actor);
+        when(entitlement.reserve(eq(actor), eq("CV_BUILD"), anyInt())).thenReturn(UUID.randomUUID());
+        when(chat.call(any(Prompt.class))).thenReturn(
+            new ChatResponse(
+                List.of(
+                    new Generation(
+                        new AssistantMessage(
+                            "{\"experience\":[],\"education\":[],\"skills\":[0],\"projects\":[],"
+                                + "\"certifications\":[],\"summary\":\"Familiar with Java.\"}"
+                        )
+                    )
+                )
+            )
+        );
+        var response = service(true)
+            .generate("CV_BUILD", Map.of("fact_order", true, "candidate_facts", Map.of("skills", List.of("Java"))));
+        assertEquals(List.of(0), response.get("skills"));
+        verify(entitlement).reserve(eq(actor), eq("CV_BUILD"), anyInt());
+        verify(chat).call(
+            org.mockito.ArgumentMatchers.<Prompt>argThat(
+                prompt -> prompt.getInstructions().getFirst().getText().contains("zero-based indices")
+                    && prompt.getInstructions().getFirst().getText().contains("professional summary")
+                    && prompt.getInstructions().getLast().getText().contains("summary:string")
+            )
+        );
+    }
+
+    @Test
     void recommendationUsesTheActiveAdminTemplateAndKeepsTheEvidenceSchema() {
         ChatModel chat = mock(ChatModel.class);
         when(chats.getIfAvailable()).thenReturn(chat);

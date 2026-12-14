@@ -39,6 +39,9 @@ public final class ResumeTextParser {
         + "aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|th[aá]ng\\s+\\d{1,2})"
         + "\\s*[,/]?\\s*(?:19|20)\\d{2}|(?:19|20)\\d{2})";
 
+    private static final Pattern BIRTH_DATE =
+        Pattern.compile("(?<!\\d)(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})(?!\\d)");
+
     private static final String PRESENT_TOKEN =
         "(?:present|current|now|ongoing|hi[eệ]n\\s+t[aạ]i|[đd][eế]n\\s+nay|nay)";
 
@@ -201,7 +204,7 @@ public final class ResumeTextParser {
             while (phone.find()) {
                 String candidate = phone.group().strip();
                 String digits = candidate.replaceAll("\\D", "");
-                boolean vietnamese = digits.matches("0[35789]\\d{8}|84[35789]\\d{8}");
+                boolean vietnamese = digits.matches("(?:0|84|0084)[1-9]\\d{8,9}");
                 boolean international =
                     (candidate.startsWith("+") || phoneLabel(line)) && digits.length() >= 8 && digits.length() <= 15;
                 if ((vietnamese || international) && !DATE_RANGE.matcher(candidate).find()
@@ -249,19 +252,9 @@ public final class ResumeTextParser {
     private static void identity(
         List<String> lines,
         Map<String, Object> result) {
-        for (String line : lines) {
-            Label label = label(line);
-            if (label == null) {
-                continue;
-            }
-            String field = switch (label.name()) {
-                case "ho va ten", "ho ten", "full name", "name" -> "full_name";
-                case "position", "job title", "target role", "chuc danh", "vi tri", "vi tri ung tuyen" -> "position";
-                case "location", "address", "city", "dia chi", "dia diem", "thanh pho" -> "location";
-                default -> null;
-            };
-            if (field != null) {
-                put(result, field, label.value(), 500);
+        for (String original : lines) {
+            for (String line : original.split("\\s*\\|\\s*")) {
+                readIdentity(line, result);
             }
         }
         int checked = 0;
@@ -273,6 +266,9 @@ public final class ResumeTextParser {
                 break;
             }
             for (String line : original.split("\\s*\\|\\s*")) {
+                if (!result.containsKey("frontend_fields") && label(line) == null) {
+                    readBirthDate(line, result, false);
+                }
                 String folded = fold(line);
                 if (!result.containsKey("position") && looksRole(line) && line.length() <= 100
                     && line.split("\\s+").length <= 10 && label(line) == null) {
@@ -283,6 +279,51 @@ public final class ResumeTextParser {
                     put(result, "full_name", line, 500);
                 }
             }
+        }
+    }
+
+    private static void readIdentity(
+        String line,
+        Map<String, Object> result) {
+        Label label = label(line);
+        if (label == null) {
+            return;
+        }
+        if (Set.of("ngay sinh", "ngay thang nam sinh", "date of birth", "birth date", "birthdate", "birthday", "dob")
+            .contains(label.name())) {
+            readBirthDate(label.value(), result, true);
+            return;
+        }
+        String field = switch (label.name()) {
+            case "ho va ten", "ho ten", "full name", "name" -> "full_name";
+            case "position", "job title", "target role", "chuc danh", "vi tri", "vi tri ung tuyen" -> "position";
+            case "location", "address", "city", "dia chi", "dia diem", "thanh pho" -> "location";
+            default -> null;
+        };
+        if (field != null) {
+            put(result, field, label.value(), 500);
+        }
+    }
+
+    private static void readBirthDate(
+        String text,
+        Map<String, Object> result,
+        boolean labeled) {
+        Matcher matcher = BIRTH_DATE.matcher(text.strip());
+        if (!(labeled ? matcher.find() : matcher.matches())) {
+            return;
+        }
+        String[] parts = matcher.group().split("[-/.]");
+        boolean yearFirst = parts[0].length() == 4;
+        try {
+            LocalDate date = LocalDate.of(
+                Integer.parseInt(parts[yearFirst ? 0 : 2]),
+                Integer.parseInt(parts[1]),
+                Integer.parseInt(parts[yearFirst ? 2 : 0])
+            );
+            result.putIfAbsent("frontend_fields", Map.of("dob", date.toString()));
+        } catch (java.time.DateTimeException ignored) {
+            // Invalid dates are left unset so the upload can report the missing field.
         }
     }
 

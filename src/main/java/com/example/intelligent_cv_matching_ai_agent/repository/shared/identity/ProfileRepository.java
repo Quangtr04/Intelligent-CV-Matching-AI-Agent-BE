@@ -4,6 +4,7 @@ import com.example.intelligent_cv_matching_ai_agent.repository.shared.SqlStore;
 import com.example.intelligent_cv_matching_ai_agent.repository.shared.identity.jpa.UserJpaRepository;
 import com.example.intelligent_cv_matching_ai_agent.entity.shared.identity.User;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
+import java.time.LocalDate;
 import java.util.*;
 import org.springframework.stereotype.Repository;
 
@@ -51,9 +52,26 @@ public class ProfileRepository {
     public int updateUsersById(
         Object... args) {
         return db.update(
-            ("UPDATE users SET full_name=?,avatar_url=?,"
-                + "preferred_language=COALESCE(?,preferred_language),github_url=?," + "updated_at=now() WHERE id=?"),
+            ("UPDATE users SET full_name=CASE WHEN btrim(full_name)='' THEN ? ELSE full_name END,avatar_url=?,"
+                + "preferred_language=COALESCE(?,preferred_language),github_url=?,"
+                + "date_of_birth=COALESCE(date_of_birth,?),phone=NULLIF(COALESCE(?,phone),''),"
+                + "contact_email=COALESCE(?,contact_email),updated_at=now() WHERE id=?"),
             args
+        );
+    }
+
+    public void updateCvIdentity(
+        String fullName,
+        LocalDate dateOfBirth,
+        String phone,
+        UUID userId) {
+        db.update(
+            "UPDATE users SET full_name=CASE WHEN btrim(full_name)='' THEN COALESCE(?,full_name) ELSE full_name END,"
+                + "date_of_birth=COALESCE(date_of_birth,?),phone=NULLIF(COALESCE(?,phone),''),updated_at=now() WHERE id=?",
+            fullName,
+            dateOfBirth,
+            phone,
+            userId
         );
     }
 

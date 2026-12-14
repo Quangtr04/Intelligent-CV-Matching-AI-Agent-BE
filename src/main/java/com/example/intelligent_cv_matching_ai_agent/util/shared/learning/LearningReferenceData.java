@@ -33,7 +33,8 @@ public final class LearningReferenceData {
 
     public static String skillPattern(
         String skill) {
-        return "%" + skill.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        String literal = skill.strip().replaceAll("([\\\\.\\^$|?*+()\\[\\]{}])", "\\\\$1");
+        return "(^|[^[:alnum:]_+#])" + literal + "($|[^[:alnum:]_+#])";
     }
 
     public static List<Map<String, Object>> trustedResources(

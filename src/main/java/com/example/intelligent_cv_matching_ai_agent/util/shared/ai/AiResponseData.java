@@ -18,6 +18,13 @@ public final class AiResponseData {
     public static String schema(
         String feature) {
         return switch (feature) {
+            case "CV_JD_ANALYSIS" -> ("{job_title:string,company:string,job_level:string,required_experience:string,"
+                + "required_skills:[string],preferred_skills:[string],education:[string],responsibilities:[string],"
+                + "technical_requirements:[string],soft_skills:[string],other_requirements:[string],"
+                + "template_ids:[string]}");
+            case "CV_JD_FACT_ORDER" -> ("{experience:[integer],education:[integer],skills:[integer],"
+                + "projects:[integer],certifications:[integer],summary:string,"
+                + "awards?:[integer],languages?:[integer]}");
             case "CV_BUILD",
                 "CV_PARSE" -> ("{full_name:string,summary:string,experience:[{company_name,job_title,"
                     + "start_date:ISO_date_or_null,end_date:ISO_date_or_null,"
@@ -117,6 +124,12 @@ public final class AiResponseData {
             throw new IllegalArgumentException("Empty AI response");
 
         switch (feature) {
+            case "CV_JD_ANALYSIS" -> array(result, "template_ids");
+            case "CV_JD_FACT_ORDER" -> {
+                for (String key : List.of("experience", "education", "skills", "projects", "certifications"))
+                    array(result, key);
+                string(result, "summary");
+            }
             case "CV_BUILD", "CV_PARSE" -> {
                 for (String k : List.of("experience", "education", "projects", "certifications", "skills"))
                     array(result, k);

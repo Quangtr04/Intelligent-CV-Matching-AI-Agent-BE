@@ -736,7 +736,7 @@ public class LearningService {
         for (var node : nodes) {
             node.put("prerequisites", db.listRoadmapNodePrerequisitesByNodeId(node.get("id")));
             var resources = new ArrayList<>(db.listRoadmapNodeResourcesByRoadmapNodeId(node.get("id")));
-            for (var course : references.approvedCoursesForSkill(text(node.get("skill_name")))) {
+            for (var course : references.resourcesForSkill(text(node.get("skill_name")))) {
                 boolean alreadyAttached = resources.stream().anyMatch(
                     resource -> Objects.equals(resource.get("id"), course.get("id"))
                         || Objects.equals(resource.get("url"), course.get("url"))

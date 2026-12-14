@@ -58,6 +58,15 @@ public class User {
     @Column(name = "full_name", nullable = false, length = 255)
     private String fullName;
 
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
+    @Column(name = "phone", length = 32)
+    private String phone;
+
+    @Column(name = "contact_email", length = 255)
+    private String contactEmail;
+
     @JsonProperty("avatar_url")
     @Column(name = "avatar_url", nullable = true, columnDefinition = "text")
     private String avatarUrl;

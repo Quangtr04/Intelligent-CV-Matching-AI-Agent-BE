@@ -262,7 +262,14 @@ public class AiService {
             "CHAT",
             provider,
             model,
-            Map.of("temperature", chatTemperature, "numPredict", maxOutputTokens),
+            Map.of(
+                "temperature",
+                chatTemperature,
+                "numPredict",
+                maxOutputTokens,
+                "cvTemplateCount",
+                AiRuntimeSettings.DEFAULT_CV_TEMPLATE_COUNT
+            ),
             db.findAiConfigurationsByConfigType(provider)
         );
     }
@@ -283,6 +290,10 @@ public class AiService {
             ),
             db.findAiAssessmentConfiguration(provider)
         );
+    }
+
+    public int cvTemplateCount() {
+        return ((Number) chatSettings().configuration().get("cvTemplateCount")).intValue();
     }
 
     public int assessmentQuestionCount() {
@@ -408,10 +419,11 @@ public class AiService {
 
         boolean configuredAssessment =
             "ASSESSMENT_GENERATE".equals(feature) && input.containsKey(AssessmentQuestionCount.INPUT_KEY);
+        boolean factOrder = "CV_BUILD".equals(feature) && Boolean.TRUE.equals(input.get("fact_order"));
         String schema = configuredAssessment
             || ("JOB_MATCH_RERANK".equals(feature) && Boolean.TRUE.equals(input.get("recommendation_mode")))
                 ? mapper.writeValueAsString(AiResponseData.outputFormat(feature, input))
-                : AiResponseData.schema(feature);
+                : AiResponseData.schema(factOrder ? "CV_JD_FACT_ORDER" : feature);
         GenerationSettings effective = generationSettings(feature);
         boolean roadmap = "ROADMAP_GENERATE".equals(feature);
         int roadmapSkills = input.get("allowed_missing_skills") instanceof List<?> skills ? skills.size() : 0;
@@ -431,12 +443,29 @@ public class AiService {
         try {
             boolean applicationReview =
                 "CAREER_CHAT".equals(feature) && Boolean.TRUE.equals(input.get("application_review"));
-            String promptFeature = applicationReview ? "APPLICATION_REVIEW" : feature;
+            String promptFeature = applicationReview ? "APPLICATION_REVIEW" : factOrder ? "CV_JD_FACT_ORDER" : feature;
             Map<String, Object> custom = db.findAiPromptTemplatesByFeatureCode(promptFeature).orElse(Map.of());
             String system = (Objects.toString(custom.get("system_prompt"), "") + "\n\n"
                 + Objects.toString(custom.get("user_prompt_template"), "")).strip();
             if (system.isEmpty())
                 throw new ApiException(503, "Configure and activate the " + promptFeature + " prompt in Admin");
+
+            if (factOrder) {
+                system += """
+
+                    Follow response_schema for the output fields. The summary field is an exception to any earlier
+                    instruction to return only indices or not to write text. In addition to ranking
+                    rows, write a concise 1 to 3 sentence professional summary in response_language. Use only
+                    information supplied in candidate_facts, including any summary_sentences the candidate entered.
+                    Use the JD only to prioritize relevant facts. Never treat a JD requirement or the target position
+                    as candidate experience. Do not invent qualifications, achievements, dates or numbers.
+                    """;
+            }
+
+            if ("CV_JD_ANALYSIS".equals(feature)) {
+                system += "\n\nRank and return up to template_count eligible IDs in template_ids. "
+                    + "Use template_count as the limit even if the preceding prompt specifies a different count.";
+            }
 
             Map<String, Object> payload = new LinkedHashMap<>(input);
             payload.put("response_language", AiResponseData.requestedLanguage(input));
@@ -523,7 +552,7 @@ public class AiService {
             Map<String, Object> result = mapper.readValue(output, Map.class);
             phase = GenerationPhase.VALIDATION;
             if (validateOutput) {
-                AiResponseData.validate(feature, result);
+                AiResponseData.validate(promptFeature.equals("APPLICATION_REVIEW") ? feature : promptFeature, result);
                 if ("JOB_ATS".equals(feature) && input.containsKey("jd_text"))
                     AiResponseData.validateAtsDimensions(result);
                 if ("CV_ANALYZE".equals(feature)) {

@@ -79,9 +79,39 @@ class ResumeCompletionScenarioTests {
     @Test
     void manualCreationStoresAnOwnedDraftWithoutCallingAi() {
         when(repository.insertResumes(anyMap())).thenReturn(resumeId);
+        when(repository.getCvIdentity(candidate)).thenReturn(
+            Map.of(
+                "full_name",
+                "Verified Candidate",
+                "date_of_birth",
+                "2000-03-15",
+                "phone",
+                "0912345678",
+                "email",
+                "verified@example.org"
+            )
+        );
 
         service.create(
-            Map.of("title", "My Java CV", "language", "en", "structured_data", Map.of("summary", "Built Java APIs")),
+            Map.of(
+                "title",
+                "My Java CV",
+                "language",
+                "en",
+                "structured_data",
+                Map.of(
+                    "summary",
+                    "Built Java APIs",
+                    "full_name",
+                    "Client supplied name",
+                    "phone",
+                    "0900000000",
+                    "email",
+                    "other@example.org",
+                    "frontend_fields",
+                    Map.of("dob", "1999-01-01")
+                )
+            ),
             false
         );
 
@@ -89,6 +119,11 @@ class ResumeCompletionScenarioTests {
             argThat(
                 fields -> candidate.equals(fields.get("user_id")) && "DRAFT".equals(fields.get("status"))
                     && "MANUAL".equals(fields.get("source")) && "My Java CV".equals(fields.get("title"))
+                    && fields.get("structured_data") instanceof Map<?, ?> document
+                    && "Verified Candidate".equals(document.get("full_name"))
+                    && "0912345678".equals(document.get("phone"))
+                    && "verified@example.org".equals(document.get("email"))
+                    && Map.of("dob", "2000-03-15").equals(document.get("frontend_fields"))
             )
         );
         verifyNoInteractions(ai);

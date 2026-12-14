@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.util.candidate.jobs;
 
+import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import java.util.*;
 import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 
@@ -7,6 +8,12 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 public final class RecommendationScores {
 
     public static final String KIND = "RECOMMENDATION_VECTOR_SIMILARITY";
+
+    public record SkillComparison(
+        List<String> matched,
+        List<String> missing
+    ) {
+    }
 
     private RecommendationScores() {
     }
@@ -29,6 +36,29 @@ public final class RecommendationScores {
             "suitability_score_available",
             job.get("score_available")
         );
+    }
+
+    public static SkillComparison compareSkills(
+        Map<String, Object> job,
+        CandidateSearchProfile.Document candidate) {
+        SkillCatalog catalog = SkillCatalog.get();
+        Set<String> candidateSkills = new HashSet<>();
+        candidate.evidence().skills().forEach(skill -> candidateSkills.add(catalog.comparisonKey(text(skill))));
+        Map<String, String> jobSkills = new LinkedHashMap<>();
+        for (Object entry : array(job.get("skills"))) {
+            String name = text(object(entry).get("name"));
+            if (!name.isBlank()) {
+                jobSkills.putIfAbsent(catalog.comparisonKey(name), catalog.canonicalName(name));
+            }
+        }
+        List<String> matched = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        jobSkills.forEach(
+            (
+                key,
+                name) -> (candidateSkills.contains(key) ? matched : missing).add(name)
+        );
+        return new SkillComparison(matched, missing);
     }
 
     public static Comparator<Map<String, Object>> ranking() {

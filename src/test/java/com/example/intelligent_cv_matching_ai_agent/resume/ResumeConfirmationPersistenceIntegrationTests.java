@@ -111,11 +111,15 @@ class ResumeConfirmationPersistenceIntegrationTests {
             assertTrue(create.find(), "Migration must define " + table);
             jdbc.execute(create.group());
         }
+        try (var input = new ClassPathResource("db/migration/V53__personal_cv_identity.sql").getInputStream()) {
+            jdbc.execute(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
         // Only invalidation is exercised; this test does not emulate pgvector inference.
         jdbc.execute("CREATE TABLE gap_analyses(id uuid,resume_id uuid)");
         jdbc.execute("CREATE TABLE roadmaps(gap_analysis_id uuid,is_outdated boolean,updated_at timestamptz)");
         jdbc.update(
-            "INSERT INTO users(id,email,full_name,status) VALUES(?,?,?,'ACTIVE')",
+            "INSERT INTO users(id,email,full_name,status,date_of_birth,phone) "
+                + "VALUES(?,?,?,'ACTIVE',DATE '2000-03-15','0912345678')",
             actor,
             actor + "@example.test",
             "Candidate fixture"

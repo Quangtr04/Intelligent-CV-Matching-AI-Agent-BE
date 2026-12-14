@@ -77,6 +77,23 @@ class ResumeLifecycleTests {
             writes.add(new LinkedHashMap<>(call.getArgument(1)));
             return id;
         });
+        when(
+            db.one(
+                "SELECT full_name, date_of_birth, phone, COALESCE(contact_email, email) AS email FROM users WHERE id=?",
+                actor
+            )
+        ).thenReturn(
+            Map.of(
+                "full_name",
+                "Demo Candidate",
+                "date_of_birth",
+                "2000-03-15",
+                "phone",
+                "0912345678",
+                "email",
+                "candidate@example.org"
+            )
+        );
         service.create(
             Map.of("title", "Java CV", "language", "vi", "structured_data", Map.of("summary", "Java developer")),
             false

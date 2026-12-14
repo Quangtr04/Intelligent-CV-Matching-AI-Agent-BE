@@ -188,11 +188,12 @@ public class LearningRepository {
         String titlePattern) {
         return db.list(
             "SELECT " + RESOURCE_FIELDS + " FROM learning_resources r WHERE " + RECOMMENDABLE_RESOURCE
-                + " AND (jsonb_exists(r.metadata_json->'skill_slugs', ?) "
-                + "OR (r.metadata_json->'skill_slugs' IS NULL AND r.title ILIKE ?)) "
-                + "ORDER BY (r.source_type='ADMIN_CURATED') DESC,r.is_free DESC,r.title LIMIT 5",
+                + " AND (jsonb_exists(r.metadata_json->'skill_slugs', ?) " + "OR r.title ~* ?) "
+                + "ORDER BY COALESCE(jsonb_exists(r.metadata_json->'skill_slugs', ?),false) DESC,"
+                + "(r.source_type='ADMIN_CURATED') DESC,r.is_free DESC,r.title LIMIT 5",
             skillSlug,
-            titlePattern
+            titlePattern,
+            skillSlug
         );
     }
 
