@@ -2,6 +2,7 @@ package com.example.intelligent_cv_matching_ai_agent.learning;
 
 import com.example.intelligent_cv_matching_ai_agent.repository.candidate.learning.LearningRepository;
 import com.example.intelligent_cv_matching_ai_agent.repository.shared.SqlStore;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.learning.LearningReferenceData;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -114,7 +115,7 @@ class LearningRepositoryIntegrationTest {
         course("APPROVED", true, true, "java");
         UUID official = resource("Official Java documentation", "REFERENCE", "java");
 
-        List<Map<String, Object>> result = repository.listLearningResourcesForSkill("java", "%Java%");
+        List<Map<String, Object>> result = resourcesFor("java", "Java");
 
         assertEquals(List.of(approved, official), result.stream().map(row -> row.get("id")).toList());
         assertEquals(
@@ -138,7 +139,7 @@ class LearningRepositoryIntegrationTest {
             resource("A official Flink resource " + index, "REFERENCE", "apache-flink");
         }
 
-        List<Map<String, Object>> result = repository.listLearningResourcesForSkill("apache-flink", "%Flink%");
+        List<Map<String, Object>> result = resourcesFor("apache-flink", "Flink");
 
         assertEquals(5, result.size());
         assertEquals(course, result.getFirst().get("id"));
@@ -164,7 +165,7 @@ class LearningRepositoryIntegrationTest {
             );
         }
         UUID newNode = UUID.randomUUID();
-        Map<String, Object> selected = repository.listLearningResourcesForSkill("java", "%Java%").getFirst();
+        Map<String, Object> selected = resourcesFor("java", "Java").getFirst();
         String originalUrl = selected.get("url").toString();
         repository.updateRoadmapNodeResources(newNode, resource, 1, "Relevant Java course", selected);
         Map<String, Object> before = repository.listRoadmapNodeResourcesByRoadmapNodeId(newNode).getFirst();
@@ -183,7 +184,25 @@ class LearningRepositoryIntegrationTest {
         assertEquals(originalUrl, after.get("url"));
         assertEquals("Relevant Java course", after.get("recommendation_reason"));
         assertEquals(originalUrl, repository.listRoadmapNodeResourcesByRoadmapNodeId(oldNode).getFirst().get("url"));
-        assertTrue(repository.listLearningResourcesForSkill("java", "%Java%").isEmpty());
+        assertTrue(resourcesFor("java", "Java").isEmpty());
+    }
+
+    @Test
+    void titleCanFillAnOmittedSkillTagWithoutMatchingPartialNames() {
+        UUID exact = resource("Web basics", "ADMIN", "html");
+        UUID shared = resource("HTML & CSS from Scratch", "ADMIN", "css");
+        resource("XHTML from Scratch", "ADMIN", "xhtml");
+        UUID cpp = resource("C++ basics", "ADMIN", "systems");
+        resource("C basics", "ADMIN", "c");
+
+        assertEquals(List.of(exact, shared), resourcesFor("html", "HTML").stream().map(row -> row.get("id")).toList());
+        assertEquals(List.of(cpp), resourcesFor("c-plus-plus", "C++").stream().map(row -> row.get("id")).toList());
+    }
+
+    private List<Map<String, Object>> resourcesFor(
+        String slug,
+        String skill) {
+        return repository.listLearningResourcesForSkill(slug, LearningReferenceData.skillPattern(skill));
     }
 
     private UUID course(

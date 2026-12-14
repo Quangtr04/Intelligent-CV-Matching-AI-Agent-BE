@@ -156,6 +156,24 @@ class FirebaseResumeFileStorageTests {
         UUID actor = UUID.randomUUID();
         UUID resumeId = UUID.randomUUID();
         when(user.id()).thenReturn(actor);
+        when(
+            db.one(
+                "SELECT full_name, date_of_birth, phone, COALESCE(contact_email, email) AS email FROM users WHERE id=?",
+                actor
+            )
+        ).thenReturn(
+            Map.of(
+                "full_name",
+                "Minh Tran",
+                "date_of_birth",
+                "2000-03-15",
+                "phone",
+                "0912345678",
+                "email",
+                "minh@example.org"
+            )
+        );
+
         when(db.json(any())).thenAnswer(call -> new SqlStore.JsonValue(mapper.writeValueAsString(call.getArgument(0))));
         Map<String, Object> saved = new LinkedHashMap<>();
         when(db.insert(eq("resumes"), anyMap())).thenAnswer(call -> {
@@ -173,7 +191,8 @@ class FirebaseResumeFileStorageTests {
             mapper,
             firebaseStorage
         );
-        String raw = "Full name: Minh Tran\nEmail: minh@example.org\nSkills: Java, Spring Boot";
+        String raw = "Full name: Minh Tran\nEmail: minh@example.org\nDOB: 2000-03-15"
+            + "\nPhone: 0912345678\nSkills: Java, Spring Boot";
 
         Map<String, Object> uploaded = service.upload(
             new MockMultipartFile("file", "cv.txt", "text/plain", raw.getBytes(StandardCharsets.UTF_8)),

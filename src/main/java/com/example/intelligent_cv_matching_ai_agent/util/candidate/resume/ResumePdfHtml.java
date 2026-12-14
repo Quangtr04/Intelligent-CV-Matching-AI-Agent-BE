@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import tools.jackson.databind.ObjectMapper;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -42,16 +43,26 @@ public final class ResumePdfHtml {
         setField(document, "fullName", text(data, "full_name"));
         setField(document, "headline", text(data, "position"));
         Map<String, Object> presentation = object(data.get("frontend_fields"));
+        String dob = text(presentation, "dob");
+        var dobSlots = document.select(".cv-dob");
+        if (dob.isBlank()) {
+            document.select(".cv-dob-row").remove();
+            dobSlots.remove();
+        } else {
+            String formattedDob = dob.replaceFirst("^(\\d{4})-(\\d{2})-(\\d{2})$", "$3/$2/$1");
+            dobSlots.forEach(slot -> slot.text(formattedDob));
+        }
         String contact = java.util.stream.Stream.of(
             text(data, "email"),
             text(data, "phone"),
+            dobSlots.isEmpty() ? dob : "",
             text(data, "location"),
             text(presentation, "website"),
             text(presentation, "linkedin"),
             text(presentation, "github")
         ).filter(value -> !value.isBlank()).collect(java.util.stream.Collectors.joining(" | "));
         setField(document, "contact", contact);
-        document.select(".cv-avatar").forEach(element -> element.text(initials(text(data, "full_name"))));
+        setPhoto(document, text(presentation, "avatarUrl"), text(data, "full_name"));
         for (String section : List.of("summary", "experience", "education", "skills", "projects", "certifications")) {
             Element content = new Element("div");
             if (section.equals("summary")) {
@@ -143,6 +154,31 @@ public final class ResumePdfHtml {
             .cv-entry-items { padding-left: 18px; }
             """);
         return "<!DOCTYPE html>\n" + document.outerHtml();
+    }
+
+    private static void setPhoto(
+        Document document,
+        String photo,
+        String fullName) {
+        var slots = document.select(".cv-avatar, .cv-photo");
+        if (!ResumeData.isEmbeddedAvatar(photo)) {
+            document.select(".cv-photo").remove();
+            document.select(".cv-avatar").forEach(slot -> slot.text(initials(fullName)));
+            return;
+        }
+
+        Element image = new Element("img").attr("src", photo).attr("alt", fullName);
+        if (slots.isEmpty()) {
+            Element name = document.selectFirst("[data-cv-field=fullName]");
+            if (name != null && !document.body().hasClass("cvb")) {
+                name.before(
+                    image.attr("style", "width:86px;height:86px;object-fit:cover;border-radius:8px;margin-bottom:8px")
+                );
+            }
+        } else {
+            image.attr("style", "display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit");
+            slots.forEach(slot -> slot.empty().appendChild(image.clone()));
+        }
     }
 
     private static void appendEntry(

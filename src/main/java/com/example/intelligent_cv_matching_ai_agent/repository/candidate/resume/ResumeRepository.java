@@ -22,7 +22,15 @@ public class ResumeRepository {
 
     public List<Map<String, Object>> listResumeTemplatesByIsActive(
         Object... args) {
-        return db.list("SELECT * FROM resume_templates WHERE is_active=true ORDER BY name", args);
+        return db.list("""
+            SELECT t.*, (
+                SELECT count(*) FROM resumes r
+                WHERE r.template_id=t.id AND r.status<>'ARCHIVED'
+            ) AS usage_count
+            FROM resume_templates t
+            WHERE t.is_active=true
+            ORDER BY t.name
+            """, args);
     }
 
     public List<Map<String, Object>> listResumesByUserId(
@@ -132,6 +140,14 @@ public class ResumeRepository {
                 + "content_hash=?,status=?,is_primary=CASE WHEN ? THEN false ELSE "
                 + "is_primary END,updated_at=now() WHERE id=?"),
             args
+        );
+    }
+
+    public Map<String, Object> getCvIdentity(
+        UUID userId) {
+        return db.one(
+            "SELECT full_name, date_of_birth, phone, COALESCE(contact_email, email) AS email FROM users WHERE id=?",
+            userId
         );
     }
 

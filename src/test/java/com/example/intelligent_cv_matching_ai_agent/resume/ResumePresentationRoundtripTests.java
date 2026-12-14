@@ -1,14 +1,51 @@
 package com.example.intelligent_cv_matching_ai_agent.resume;
 
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumePdfHtml;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import javax.imageio.ImageIO;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ResumePresentationRoundtripTests {
+
+    @Test
+    void candidatePhotoSurvivesNormalizationAndChangesPdfInput() throws Exception {
+        var image = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        var output = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "jpeg", output));
+        String photo = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(output.toByteArray());
+        var facts = Map.<String, Object>of("full_name", "Candidate", "summary", "Reviewed CV");
+        var withPhoto = new LinkedHashMap<>(facts);
+        withPhoto.put("frontend_fields", Map.of("avatarUrl", photo));
+        var before = Map.<String, Object>of("structured_data", ResumeData.normalize(facts));
+        var saved = Map.<String, Object>of("structured_data", ResumeData.normalize(ResumeData.normalize(withPhoto)));
+        String template = """
+            <html><body><div class="cv-avatar">CV</div><h1 data-cv-field="fullName"></h1>
+            <section data-cv-section="summary"></section></body></html>
+            """;
+
+        var sidebar = Jsoup.parse(ResumePdfHtml.render(saved, template));
+        var standard = Jsoup.parse(ResumePdfHtml.render(saved, null));
+        assertEquals(photo, sidebar.select(".cv-avatar > img").attr("src"));
+        assertEquals(photo, standard.select("img:has(+ [data-cv-field=fullName])").attr("src"));
+        var mapper = JsonMapper.builder().build();
+        assertNotEquals(
+            ResumePdfHtml.inputHash(mapper, before, template),
+            ResumePdfHtml.inputHash(mapper, saved, template)
+        );
+    }
 
     @Test
     void normalizationPreservesFrontendFieldsAcrossSaveAndConfirm() {

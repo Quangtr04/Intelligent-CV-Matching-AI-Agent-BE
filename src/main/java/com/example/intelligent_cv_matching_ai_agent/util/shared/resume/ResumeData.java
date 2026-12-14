@@ -10,6 +10,11 @@ import java.util.*;
  */
 public final class ResumeData {
 
+    private static final int MAX_AVATAR_LENGTH = 250_000;
+
+    private static final java.util.regex.Pattern EMBEDDED_AVATAR =
+        java.util.regex.Pattern.compile("data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}");
+
     private ResumeData() {
     }
 
@@ -80,12 +85,18 @@ public final class ResumeData {
                 "interests",
                 "references",
                 "activities",
-                "dob",
-                "avatarUrl"
+                "dob"
             )) {
                 if (fields.containsKey(key)) {
                     preserved.put(key, presentationValue(fields.get(key), 0));
                 }
+            }
+            if (fields.get("avatarUrl") != null) {
+                String avatar = text(fields.get("avatarUrl"), "CV photo", MAX_AVATAR_LENGTH);
+                if (avatar.regionMatches(true, 0, "data:", 0, 5) && !isEmbeddedAvatar(avatar)) {
+                    throw ApiException.badRequest("Invalid CV photo");
+                }
+                preserved.put("avatarUrl", avatar);
             }
             result.put("frontend_fields", preserved);
         }
@@ -180,6 +191,19 @@ public final class ResumeData {
     }
 
     /** Preserve bounded presentation data without weakening the canonical CV schema. */
+    public static boolean isEmbeddedAvatar(
+        String value) {
+        if (value.length() > MAX_AVATAR_LENGTH || !EMBEDDED_AVATAR.matcher(value).matches()) {
+            return false;
+        }
+        try {
+            byte[] jpeg = Base64.getDecoder().decode(value.substring(value.indexOf(',') + 1));
+            return jpeg.length > 4 && jpeg[jpeg.length - 2] == (byte) 0xff && jpeg[jpeg.length - 1] == (byte) 0xd9;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
     private static Object presentationValue(
         Object value,
         int depth) {

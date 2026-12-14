@@ -55,6 +55,9 @@ public class ProfileService {
             body.avatarUrl(),
             body.preferredLanguage(),
             body.githubUrl(),
+            body.dateOfBirth(),
+            body.phone(),
+            body.contactEmail() == null || body.contactEmail().isBlank() ? null : body.contactEmail().trim(),
             user.id()
         );
 
@@ -67,6 +70,7 @@ public class ProfileService {
         result.remove("expected_salary_min");
         result.remove("expected_salary_max");
         result.put("skills", db.listCandidateProfileSkillsByUserId(user.id()));
+        result.put("personal_profile", me());
 
         return result;
     }
@@ -78,6 +82,10 @@ public class ProfileService {
         // Serialize concurrent saves before reading the previous snapshot, including first-profile creation.
         db.lockCandidateProfileOwner(owner);
         String previousProfile = alignmentRefresh.profileFingerprint(owner);
+        String name = body.fullName() == null || body.fullName().isBlank() ? null : body.fullName().strip();
+        if (name != null || body.dateOfBirth() != null || body.phone() != null) {
+            db.updateCvIdentity(name, body.dateOfBirth(), body.phone(), owner);
+        }
 
         db.updateCandidateProfiles(owner);
         db.updateCandidateProfilesByUserId(

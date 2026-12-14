@@ -20,6 +20,10 @@ public record AiRuntimeSettings(
     Object version
 ) {
 
+    public static final int DEFAULT_CV_TEMPLATE_COUNT = 3;
+
+    public static final int MAX_CV_TEMPLATE_COUNT = 20;
+
     public static AiRuntimeSettings resolve(
         String type,
         String provider,
@@ -72,6 +76,12 @@ public record AiRuntimeSettings(
                         throw ApiException.badRequest("questionCount is only supported for ASSESSMENT");
                     yield "questionCount";
                 }
+                case "cvTemplateCount" -> {
+                    if (!"CHAT".equals(normalizedType)) {
+                        throw ApiException.badRequest("cvTemplateCount is only supported for CHAT");
+                    }
+                    yield "cvTemplateCount";
+                }
                 case "numPredict", "num_predict", "maxOutputTokens", "maxTokens", "max_output_tokens" -> "numPredict";
                 default -> throw ApiException.badRequest("Unsupported AI parameter: " + entry.getKey());
             };
@@ -86,8 +96,16 @@ public record AiRuntimeSettings(
                 }
                 value = ((Number) value).doubleValue();
             } else {
-                int minimum = "questionCount".equals(key) ? AssessmentQuestionCount.MINIMUM : 256;
-                int maximum = "questionCount".equals(key) ? AssessmentQuestionCount.MAXIMUM : 16000;
+                int minimum = switch (key) {
+                    case "questionCount" -> AssessmentQuestionCount.MINIMUM;
+                    case "cvTemplateCount" -> 1;
+                    default -> 256;
+                };
+                int maximum = switch (key) {
+                    case "questionCount" -> AssessmentQuestionCount.MAXIMUM;
+                    case "cvTemplateCount" -> MAX_CV_TEMPLATE_COUNT;
+                    default -> 16000;
+                };
                 try {
                     if (!(value instanceof Number)) {
                         throw new ArithmeticException();

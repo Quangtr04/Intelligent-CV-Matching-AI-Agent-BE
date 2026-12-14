@@ -186,7 +186,7 @@ class LearningReferenceServiceTest {
 
         assertEquals(List.of(course), service.resourcesForSkill("Apache Flink"));
 
-        verify(db).listLearningResourcesForSkill("apache-flink", "%Apache Flink%");
+        verify(db).listLearningResourcesForSkill("apache-flink", "(^|[^[:alnum:]_+#])Apache Flink($|[^[:alnum:]_+#])");
     }
 
     private static Map<String, Object> course(

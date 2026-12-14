@@ -168,6 +168,23 @@ class AiRequestContractTests {
         CurrentUser user = mock(CurrentUser.class);
         UUID actor = UUID.randomUUID(), resume = UUID.randomUUID();
         when(user.id()).thenReturn(actor);
+        when(
+            db.one(
+                "SELECT full_name, date_of_birth, phone, COALESCE(contact_email, email) AS email FROM users WHERE id=?",
+                actor
+            )
+        ).thenReturn(
+            Map.of(
+                "full_name",
+                "Verified Candidate",
+                "date_of_birth",
+                "2000-03-15",
+                "phone",
+                "0912345678",
+                "email",
+                "verified@example.org"
+            )
+        );
         when(db.json(any())).thenReturn(new SqlStore.JsonValue("{}"));
         when(db.insert(eq("resumes"), anyMap())).thenAnswer(call -> {
             Map<String, Object> values = call.getArgument(1);

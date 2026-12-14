@@ -36,6 +36,24 @@ class ResumeRuleBasedUploadTests {
         UUID actor = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         when(user.id()).thenReturn(actor);
+        when(
+            db.one(
+                "SELECT full_name, date_of_birth, phone, COALESCE(contact_email, email) AS email FROM users WHERE id=?",
+                actor
+            )
+        ).thenReturn(
+            Map.of(
+                "full_name",
+                "Alice Nguyen",
+                "date_of_birth",
+                "2000-03-15",
+                "phone",
+                "0912345678",
+                "email",
+                "alice@example.org"
+            )
+        );
+
         when(db.json(any())).thenAnswer(call -> new SqlStore.JsonValue(mapper.writeValueAsString(call.getArgument(0))));
         Map<String, Object> saved = new LinkedHashMap<>();
         when(db.insert(eq("resumes"), anyMap())).thenAnswer(call -> {
@@ -52,7 +70,8 @@ class ResumeRuleBasedUploadTests {
             mapper,
             storage.toString()
         );
-        String raw = "Full name: Alice Nguyen\nEmail: alice@example.org\nSkills: Java, PostgreSQL";
+        String raw = "Full name: ALICE NGUYEN\nDate of birth: 15/03/2000\nPhone: +84 912 345 678"
+            + "\nEmail: ALICE@example.org\nSkills: Java, PostgreSQL";
 
         Map<String, Object> response = service.upload(
             new MockMultipartFile("file", "cv.txt", "text/plain", raw.getBytes(StandardCharsets.UTF_8)),
@@ -67,6 +86,8 @@ class ResumeRuleBasedUploadTests {
             mapper.readValue(((SqlStore.JsonValue) saved.get("structured_data")).content(), Map.class);
         assertEquals("Alice Nguyen", document.get("full_name"));
         assertEquals("alice@example.org", document.get("email"));
+        assertEquals("0912345678", document.get("phone"));
+        assertEquals(Map.of("dob", "2000-03-15"), document.get("frontend_fields"));
         assertTrue(document.get("skills").toString().contains("PostgreSQL"));
         assertFalse(saved.get("content_hash").toString().isBlank());
         assertEquals(raw, Files.readString(storage.resolve(saved.get("file_url").toString())));

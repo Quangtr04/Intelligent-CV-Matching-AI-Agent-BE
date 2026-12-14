@@ -2,6 +2,7 @@ package com.example.intelligent_cv_matching_ai_agent.dto.response.shared.identit
 
 import com.example.intelligent_cv_matching_ai_agent.entity.shared.identity.User;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -16,6 +17,11 @@ public record PersonalProfileResponse(
     String authProvider,
     @JsonProperty("full_name")
     String fullName,
+    @JsonProperty("date_of_birth")
+    LocalDate dateOfBirth,
+    String phone,
+    @JsonProperty("contact_email")
+    String contactEmail,
     @JsonProperty("avatar_url")
     String avatarUrl,
     String role,
@@ -39,6 +45,9 @@ public record PersonalProfileResponse(
             account.getEmail(),
             account.getAuthProvider(),
             account.getFullName(),
+            account.getDateOfBirth(),
+            account.getPhone(),
+            account.getContactEmail() == null ? account.getEmail() : account.getContactEmail(),
             account.getAvatarUrl(),
             account.getRole(),
             account.getStatus(),

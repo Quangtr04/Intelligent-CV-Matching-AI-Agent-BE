@@ -22,6 +22,8 @@ public final class AiFeatureCatalog {
 
     private static final List<Feature> FEATURES = List.of(
         new Feature("CV_BUILD", "Tạo CV", "Soạn nội dung CV từ thông tin ứng viên cung cấp."),
+        new Feature("CV_JD_ANALYSIS", "Phân tích JD để tạo CV", "Trích xuất yêu cầu công việc và xếp hạng mẫu CV."),
+        new Feature("CV_JD_FACT_ORDER", "Sắp xếp dữ kiện CV", "Ưu tiên dữ kiện ứng viên đã xác nhận theo JD."),
         new Feature("CV_PARSE", "Trích xuất CV", "Chuyển nội dung CV sang cấu trúc dữ liệu chuẩn."),
         new Feature("CV_ANALYZE", "Phân tích CV", "Đánh giá nội dung, cách viết và khả năng đọc CV."),
         new Feature("CV_PROFILE_ALIGNMENT", "Đối chiếu CV với hồ sơ", "So sánh CV với hồ sơ và mục tiêu nghề nghiệp."),

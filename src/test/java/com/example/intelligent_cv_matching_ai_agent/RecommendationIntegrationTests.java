@@ -137,6 +137,11 @@ class RecommendationIntegrationTests {
     void onlyCurrentCompatibleVectorsAreRanked() throws Exception {
         UUID distant = job("Textual Java exact match", "Java");
         UUID nearest = job("Semantic neighbor", "Java");
+        db.update(
+            "INSERT INTO market_job_skills(market_job_id,skill_name,normalized_skill,is_required) "
+                + "VALUES(?,'React','react',true)",
+            nearest
+        );
         indexed(distant, "fixture-embedding", vector(1));
         indexed(nearest, "fixture-embedding", vector(0));
         // A job with an incompatible embedding is excluded.
@@ -154,6 +159,8 @@ class RecommendationIntegrationTests {
         var row = array(response.get("results")).stream().map(value -> object(value))
             .filter(result -> nearest.toString().equals(result.get("market_job_id"))).findFirst().orElseThrow();
         assertEquals(1.0, number(row.get("final_score"), 0), 0.00001);
+        assertEquals(List.of("Java"), array(row.get("strengths_json")));
+        assertEquals(List.of("React"), array(row.get("skill_gaps_json")));
         assertNull(row.get("llm_rerank_score"));
         verify(ai, never()).generate(anyString(), anyMap());
         assertEquals(1.0, number(row.get("vector_similarity_score"), 0), 0.00001);

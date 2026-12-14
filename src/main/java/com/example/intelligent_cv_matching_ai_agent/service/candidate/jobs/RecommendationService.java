@@ -28,7 +28,7 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 @Service
 public class RecommendationService {
 
-    public static final String VERSION = "recommendation-v6-vector-only";
+    public static final String VERSION = "recommendation-v7-skill-comparison";
 
     private static final int MAX_RESULTS = 10;
 
@@ -314,6 +314,8 @@ public class RecommendationService {
         for (int i = 0; i < Math.min(resultLimit, ranked.size()); i++) {
             var job = ranked.get(i);
             var assessment = RecommendationScores.assessment(job);
+            var document = documents.get((int) number(job.get("document_index"), 0));
+            var comparison = RecommendationScores.compareSkills(job, document);
             matching.insertJobMatchResults(
                 fields(
                     "matching_run_id",
@@ -348,9 +350,9 @@ public class RecommendationService {
                         )
                     ),
                     "strengths_json",
-                    matching.json(List.of()),
+                    matching.json(comparison.matched()),
                     "skill_gaps_json",
-                    matching.json(List.of())
+                    matching.json(comparison.missing())
                 )
             );
         }

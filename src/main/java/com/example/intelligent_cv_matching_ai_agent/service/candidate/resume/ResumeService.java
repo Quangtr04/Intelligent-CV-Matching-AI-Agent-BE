@@ -32,10 +32,12 @@ import java.util.*;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeContent;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumePdfHtml;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeContentQuality;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeIdentity;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeInput;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeWritingQuality;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvSupportResponseSchema;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.array;
 import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.object;
 
 @Service
@@ -149,9 +151,9 @@ public class ResumeService {
         String effectiveTitle = requestedTitle == null ? extracted.filename() : requestedTitle;
         String extension = extracted.filename().substring(extracted.filename().lastIndexOf('.'));
         String fileKey = UUID.randomUUID() + extension.toLowerCase(Locale.ROOT);
-        write(fileKey, extracted.bytes(), extracted.mimeType());
         Map<String, Object> structured = ResumeData.normalize(ResumeTextParser.parse(extracted.text()));
-        String parseStatus = extracted.text().isBlank() ? "FAILED" : "COMPLETED";
+        ResumeIdentity.fromProfile(structured, db.getCvIdentity(user), lang, true);
+        write(fileKey, extracted.bytes(), extracted.mimeType());
 
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("user_id", user);
@@ -198,11 +200,7 @@ public class ResumeService {
         parse.put("raw_text", extracted.text());
         parse.put("extracted_data", db.json(structured));
         parse.put("normalized_data", db.json(structured));
-        parse.put("status", parseStatus);
-        parse.put(
-            "error_message",
-            extracted.text().isBlank() ? "No text found; enable OCR or enter CV information manually" : null
-        );
+        parse.put("status", "COMPLETED");
 
         db.insertResumeParseResults(parse);
 
@@ -226,11 +224,46 @@ public class ResumeService {
 
         if (generated) {
             Map<String, Object> safe = new LinkedHashMap<>(input);
+            safe.remove("fact_order");
             safe.put("career_profile", db.findCandidateProfilesByUserId(current.id()).orElse(Map.of()));
             structured = ResumeData.normalize(ai.generate("CV_BUILD", safe));
-        } else
+        } else {
             structured = ResumeData.normalize(ResumeInput.document(input));
+            ResumeIdentity.fromProfile(structured, db.getCvIdentity(current.id()), lang, false);
+        }
 
+        return storeResume(title, lang, template, raw, structured, generated);
+    }
+
+    @Transactional
+    public Map<String, Object> saveTailoredDraft(
+        UUID existingId,
+        String title,
+        String language,
+        UUID template,
+        Map<String, Object> structured) {
+        requireAllowedTemplate(template);
+        if (existingId == null) {
+            return storeResume(title, language, template, "", structured, true);
+        }
+        Map<String, Object> currentResume = db.getResumesByIdForUpdate(existingId);
+        current.owns(currentResume, "user_id");
+        if (!Set.of("DRAFT", "REVIEW_REQUIRED").contains(currentResume.get("status"))) {
+            throw ApiException.conflict("Regeneration is available only before confirming the CV");
+        }
+        return update(
+            existingId,
+            Map.of("title", title, "template_id", template.toString(), "structured_data", structured)
+        );
+    }
+
+    private Map<String, Object> storeResume(
+        String title,
+        String lang,
+        UUID template,
+        String raw,
+        Map<String, Object> structured,
+        boolean generated) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("user_id", current.id());
         values.put("template_id", template);
@@ -277,6 +310,9 @@ public class ResumeService {
         String lang = input.containsKey("language")
             ? ResumeInput.language(input.get("language"))
             : Objects.toString(before.get("language"), "vi");
+        if (input.containsKey("structured_data")) {
+            applyProfileIdentity(before, data, lang);
+        }
         String newHash = ResumeContent.contentHash(mapper, title, lang, raw, data);
         boolean changed = !Objects.equals(before.get("content_hash"), newHash);
 
@@ -315,9 +351,14 @@ public class ResumeService {
         String raw = input.containsKey("raw_content")
             ? ResumeData.text(input.get("raw_content"), "raw_content", 200_000)
             : Objects.toString(before.get("raw_content"), "");
+        if (input.containsKey("structured_data")) {
+            applyProfileIdentity(before, data, Objects.toString(before.get("language"), "vi"));
+        }
         boolean hasContent = !raw.isBlank() || !Objects.toString(data.get("summary"), "").isBlank()
             || List.of("experience", "education", "projects", "certifications", "skills").stream()
-                .anyMatch(k -> !((List<?>) data.get(k)).isEmpty());
+                .anyMatch(k -> !((List<?>) data.get(k)).isEmpty())
+            || List.of("awards", "languages").stream()
+                .anyMatch(k -> !array(object(data.get("frontend_fields")).get(k)).isEmpty());
         if (!hasContent)
             throw ApiException.badRequest("Review and complete CV content before confirmation");
 
@@ -341,6 +382,17 @@ public class ResumeService {
         db.updateResumesById2(db.json(data), raw, newHash, primary, id);
 
         return get(id);
+    }
+
+    private void applyProfileIdentity(
+        Map<String, Object> before,
+        Map<String, Object> data,
+        String language) {
+        if ("UPLOAD".equals(before.get("source"))) {
+            ResumeIdentity.preserve(data, object(before.get("structured_data")));
+        } else if ("MANUAL".equals(before.get("source"))) {
+            ResumeIdentity.fromProfile(data, db.getCvIdentity(current.id()), language, false);
+        }
     }
 
     @Transactional

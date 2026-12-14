@@ -105,14 +105,6 @@ public class LearningReferenceService {
         return LearningReferenceData.trustedResources(resources, 8);
     }
 
-    public List<Map<String, Object>> approvedCoursesForSkill(
-        String skill) {
-        var slugs = skillSlugs(skill);
-        return slugs.isEmpty()
-            ? List.of()
-            : LearningReferenceData.trustedResources(db.listApprovedCourseResources(slugs, ""), 5);
-    }
-
     private Collection<String> skillSlugs(
         String skill) {
         Collection<String> slugs = new LinkedHashSet<>(catalog.skillSlugs(skill));
