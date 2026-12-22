@@ -28,6 +28,8 @@ public record ResumeTemplateRequest(
     @NotBlank
     @Size(max = 200000)
     String htmlContent,
+    @Size(max = 50000)
+    String cssContent,
     @Size(max = 50)
     List<String> allowedTierCodes
 ) {
@@ -40,6 +42,18 @@ public record ResumeTemplateRequest(
         Boolean active,
         Boolean trialEnabled,
         String htmlContent) {
-        this(name, careerPath, language, description, active, trialEnabled, htmlContent, null);
+        this(name, careerPath, language, description, active, trialEnabled, htmlContent, null, null);
+    }
+
+    public ResumeTemplateRequest(
+        String name,
+        String careerPath,
+        String language,
+        String description,
+        Boolean active,
+        Boolean trialEnabled,
+        String htmlContent,
+        List<String> allowedTierCodes) {
+        this(name, careerPath, language, description, active, trialEnabled, htmlContent, null, allowedTierCodes);
     }
 }

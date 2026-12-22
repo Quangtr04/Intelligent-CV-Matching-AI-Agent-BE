@@ -33,16 +33,31 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 /** Editable text geometry over a bounded raster layer containing only the PDF's static artwork. */
-final class ResumeTemplatePdfLayout {
+public final class ResumeTemplatePdfLayout {
 
     private static final int MAX_GLYPHS = 100000;
 
     private ResumeTemplatePdfLayout() {
     }
 
-    static Page read(
+    public static Page read(
         PDDocument document,
         int pageIndex)
+        throws IOException {
+        return read(document, pageIndex, true);
+    }
+
+    public static Page readTextLayout(
+        PDDocument document,
+        int pageIndex)
+        throws IOException {
+        return read(document, pageIndex, false);
+    }
+
+    private static Page read(
+        PDDocument document,
+        int pageIndex,
+        boolean includeArtwork)
         throws IOException {
         var page = document.getPage(pageIndex);
         double width = page.getCropBox().getWidth();
@@ -63,7 +78,7 @@ final class ResumeTemplatePdfLayout {
         BufferedImage artwork = renderer.renderImage(pageIndex, 1, ImageType.RGB);
         renderer.restoreOccludedGlyphs(document, pageIndex, artwork);
         String png = null;
-        if (hasArtwork(artwork)) {
+        if (includeArtwork && hasArtwork(artwork)) {
             try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 BufferedImage indexed = indexedArtwork(artwork);
                 ImageIO.write(indexed, "png", output);
@@ -174,7 +189,7 @@ final class ResumeTemplatePdfLayout {
         return String.format(Locale.ROOT, "%.2f", value);
     }
 
-    record Page(
+    public record Page(
         double width,
         double height,
         String png,
@@ -182,7 +197,7 @@ final class ResumeTemplatePdfLayout {
     ) {
     }
 
-    record Line(
+    public record Line(
         double left,
         double top,
         double width,
@@ -193,7 +208,7 @@ final class ResumeTemplatePdfLayout {
     ) {
     }
 
-    record Run(
+    public record Run(
         String text,
         String style
     ) {

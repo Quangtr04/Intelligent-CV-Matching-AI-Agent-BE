@@ -41,7 +41,7 @@ public class AiRepository {
     public Optional<Map<String, Object>> findAiPromptTemplatesByFeatureCode(
         Object... args) {
         return db.optional(
-            ("SELECT system_prompt,user_prompt_template FROM ai_prompt_templates "
+            ("SELECT system_prompt,user_prompt_template,max_suggestions FROM ai_prompt_templates "
                 + "WHERE feature_code=? AND is_active=true ORDER BY version DESC LIMIT 1"),
             args
         );

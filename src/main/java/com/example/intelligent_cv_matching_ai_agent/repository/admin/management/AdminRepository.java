@@ -228,6 +228,15 @@ public class AdminRepository {
         return nextVersion.intValue();
     }
 
+    public Integer activePromptSuggestionLimit(
+        String featureCode) {
+        return db.optional(
+            "SELECT max_suggestions FROM ai_prompt_templates WHERE feature_code=? AND is_active "
+                + "ORDER BY version DESC LIMIT 1",
+            featureCode
+        ).map(row -> (Integer) row.get("max_suggestions")).orElse(null);
+    }
+
     public int updateAiPromptTemplatesByFeatureCode(
         Object... args) {
         return db.update(

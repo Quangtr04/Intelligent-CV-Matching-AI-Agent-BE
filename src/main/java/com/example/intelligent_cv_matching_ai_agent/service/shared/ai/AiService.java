@@ -7,6 +7,7 @@ import com.example.intelligent_cv_matching_ai_agent.repository.shared.ai.AiRepos
 import com.example.intelligent_cv_matching_ai_agent.service.shared.billing.EntitlementService;
 import com.example.intelligent_cv_matching_ai_agent.service.guest.identity.GuestAccess;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiResponseData;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTemplateBindings;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AssessmentQuestionCount;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvAnalysisLanguage;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiRuntimeSettings;
@@ -466,8 +467,28 @@ public class AiService {
                 system += "\n\nRank and return up to template_count eligible IDs in template_ids. "
                     + "Use template_count as the limit even if the preceding prompt specifies a different count.";
             }
+            boolean templateBindings = ResumeTemplateBindings.FEATURE.equals(feature);
+            int suggestionLimit = ResumeTemplateBindings.suggestionLimit(custom.get("max_suggestions"));
+            if (templateBindings) {
+                system = system.replaceAll(
+                    "(?i)\\bReturn (?:at most|up to) \\d+(?: (?:non-overlapping )?(?:suggestions|proposals)"
+                        + "(?: in reading order)?)?\\.",
+                    ""
+                );
+                system += "\n\nReturn at most " + suggestionLimit
+                    + " suggestions, prioritizing identity and contact fields. "
+                    + "Use an empty fragment only when the whole paragraph should be replaced. "
+                    + "For partial replacements copy at most 240 characters verbatim. "
+                    + "As the only exception to field_keys, if no standard field fits and the row starts with a clear "
+                    + "label followed by a colon and a sample value, use custom:<exact label> and bind only the value. "
+                    + "Example: Thesis: Efficient routing becomes field custom:Thesis, fragment Efficient routing. "
+                    + "Return only the JSON data matching the response schema.";
+            }
 
             Map<String, Object> payload = new LinkedHashMap<>(input);
+            if (templateBindings) {
+                payload.put("max_suggestions", suggestionLimit);
+            }
             payload.put("response_language", AiResponseData.requestedLanguage(input));
             payload.put("response_schema", schema);
             if (configuredAssessment) {
@@ -478,8 +499,8 @@ public class AiService {
             if (userInput.length() > 250_000)
                 throw ApiException.badRequest("AI input exceeds 250,000 characters");
 
-            String responseSchema = "CV_AI_SUPPORT".equals(feature)
-                ? mapper.writeValueAsString(CvSupportResponseSchema.schema(input))
+            String responseSchema = "CV_AI_SUPPORT".equals(feature) || "CV_TEMPLATE_BINDINGS".equals(feature)
+                ? mapper.writeValueAsString(AiResponseData.outputFormat(feature, templateBindings ? payload : input))
                 : null;
             Prompt prompt = new Prompt(
                 List.of(new SystemMessage(system), new UserMessage(userInput)),
@@ -564,6 +585,9 @@ public class AiService {
             }
 
             result = new LinkedHashMap<>(result);
+            if (templateBindings) {
+                result.put("_max_suggestions", suggestionLimit);
+            }
             result.put(
                 "_usage",
                 Map.of(

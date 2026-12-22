@@ -1,12 +1,26 @@
 package com.example.intelligent_cv_matching_ai_agent.jobs;
 
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.jobs.QuickJobMatcher;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTextParser;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class QuickJobMatcherTests {
+
+    @Test
+    void matchesLanguageDeclaredInTheForeignLanguagesSection() {
+        var data = ResumeTextParser.parse("Ngoại ngữ\nTiếng Anh - IELTS 7.0\nTiếng Nhật: N2\nKỹ năng\nJava");
+        var cv = QuickJobMatcher.fromResume(Map.of("structured_data", data));
+        assertEquals(
+            Map.of("id", "language-0", "name", "Tiếng Anh", "level", "IELTS 7.0"),
+            ((List<?>) ((Map<?, ?>) data.get("frontend_fields")).get("languages")).getFirst()
+        );
+        assertTrue(cv.skills().containsAll(List.of("english", "tieng nhat", "java")));
+        var result = QuickJobMatcher.assess(cv, job("Java developer", "", "java", "english"));
+        assertEquals(1.0, result.get("skill_coverage"));
+    }
 
     @Test
     void cvFilenameAndDesiredProfileRoleAreNotSkillEvidence() {

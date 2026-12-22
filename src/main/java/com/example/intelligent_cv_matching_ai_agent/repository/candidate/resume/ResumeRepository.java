@@ -26,7 +26,7 @@ public class ResumeRepository {
             SELECT t.*, (
                 SELECT count(*) FROM resumes r
                 WHERE r.template_id=t.id AND r.status<>'ARCHIVED'
-            ) AS usage_count
+            ) AS usage_count, EXISTS (SELECT 1 FROM resume_template_word_documents w WHERE w.template_id=t.id) AS has_word_document
             FROM resume_templates t
             WHERE t.is_active=true
             ORDER BY t.name
@@ -113,14 +113,19 @@ public class ResumeRepository {
         return db.optional(
             "SELECT t.tier_code FROM user_subscriptions s JOIN subscription_tiers t ON t.id=s.tier_id "
                 + "WHERE s.user_id=? AND s.status='ACTIVE' AND (s.expires_at IS NULL OR s.expires_at>now()) "
-                + "ORDER BY t.price_monthly DESC,s.started_at DESC LIMIT 1",
+                + "AND s.started_at<=now() AND t.is_active=true AND t.tier_type='SUBSCRIPTION' "
+                + "ORDER BY s.started_at DESC LIMIT 1",
             userId
         );
     }
 
     public Optional<Map<String, Object>> findResumeTemplateById(
         Object... args) {
-        return db.optional("SELECT * FROM resume_templates WHERE id=?", args);
+        return db.optional(
+            "SELECT t.*, EXISTS (SELECT 1 FROM resume_template_word_documents w WHERE w.template_id=t.id) AS has_word_document "
+                + "FROM resume_templates t WHERE t.id=?",
+            args
+        );
     }
 
     public int updateResumeTemplateById(
@@ -263,7 +268,7 @@ public class ResumeRepository {
 
     public Map<String, Object> getSkillsById(
         Object... args) {
-        return db.one("SELECT id FROM skills WHERE id=? AND is_active=true", args);
+        return db.one("SELECT id,name FROM skills WHERE id=? AND is_active=true", args);
     }
 
     public Object readSkills(

@@ -110,6 +110,32 @@ public final class ResumeTemplateHtml {
     private ResumeTemplateHtml() {
     }
 
+    public static String normalizeCss(
+        String css) {
+        String value = css == null ? "" : css.strip();
+        if (value.length() > 50000)
+            throw ApiException.badRequest("cssContent must contain at most 50000 characters");
+        validateCss(value);
+        if (value.contains("{{"))
+            throw ApiException.badRequest("CSS cannot contain placeholders");
+        return value;
+    }
+
+    public static String withCss(
+        String html,
+        String css) {
+        String value = normalizeCss(css);
+        if (value.isEmpty())
+            return html;
+        Document document = Jsoup.parse(html);
+        document.outputSettings().prettyPrint(false);
+        document.head().appendElement("style").appendChild(new DataNode(value));
+        String combined = document.outerHtml();
+        if (combined.length() > 200000)
+            throw invalid("including CSS must contain at most 200000 characters");
+        return combined;
+    }
+
     public static String normalize(
         String value) {
         return normalize(value, true);

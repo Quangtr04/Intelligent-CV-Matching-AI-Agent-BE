@@ -53,6 +53,10 @@ public class AiPromptTemplate {
     @Column(name = "user_prompt_template", nullable = true, columnDefinition = "text")
     private String userPromptTemplate;
 
+    @JsonProperty("max_suggestions")
+    @Column(name = "max_suggestions")
+    private Integer maxSuggestions;
+
     @JsonProperty("version")
     @Column(name = "version", nullable = false)
     private Integer version;

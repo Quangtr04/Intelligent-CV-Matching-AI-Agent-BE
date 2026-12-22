@@ -13,7 +13,9 @@ import jakarta.validation.Valid;
 
 import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.ai.AISupportRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.resume.ResumeWriteRequest;
+import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.resume.ResumePreviewRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.response.candidate.resume.ResumeDownloadResponse;
+import com.example.intelligent_cv_matching_ai_agent.dto.response.shared.resume.ResumeTemplatePreviewResponse;
 
 @RestController
 @RequestMapping("/api/v1/resumes")
@@ -37,6 +39,42 @@ public class ResumeController {
     @GetMapping("/templates")
     public Object templates() {
         return service.templates();
+    }
+
+    @GetMapping("/templates/access")
+    public Object templatesWithAccess() {
+        return service.templatesWithAccess();
+    }
+
+    @GetMapping("/templates/{id}")
+    public Map<String, Object> template(
+        @PathVariable
+        UUID id) {
+        return service.activeTemplate(id);
+    }
+
+    @PostMapping("/templates/{id}/preview")
+    public ResumeTemplatePreviewResponse previewDraft(
+        @PathVariable
+        UUID id,
+        @Valid
+        @RequestBody
+        ResumePreviewRequest request) {
+        return service.previewDraft(id, request);
+    }
+
+    @GetMapping("/templates/{id}/sample-preview")
+    public ResumeTemplatePreviewResponse samplePreview(
+        @PathVariable
+        UUID id) {
+        return service.samplePreview(id);
+    }
+
+    @GetMapping("/{id}/preview")
+    public ResumeTemplatePreviewResponse preview(
+        @PathVariable
+        UUID id) {
+        return service.preview(id);
     }
 
     @GetMapping
@@ -106,6 +144,7 @@ public class ResumeController {
         if ("READY".equals(saved.get("status"))) {
             // ResumeService's transaction has committed before Chromium starts.
             // If rendering fails, reviewed data remains saved and download/confirm can retry.
+            service.requireSavedTemplateAccess(id);
             pdf.export(id);
             return service.get(id);
         }
@@ -154,6 +193,7 @@ public class ResumeController {
     public Object exportPdf(
         @PathVariable
         UUID id) {
+        service.requireSavedTemplateAccess(id);
         return pdf.export(id);
     }
 
@@ -170,6 +210,8 @@ public class ResumeController {
         UUID id,
         @RequestParam(defaultValue = "false")
         boolean text) {
+        if (!text)
+            service.requireSavedTemplateAccess(id);
         ResumeDownloadResponse file = text ? service.download(id, true) : pdf.download(id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
             .contentType(MediaType.parseMediaType(file.mimeType()))

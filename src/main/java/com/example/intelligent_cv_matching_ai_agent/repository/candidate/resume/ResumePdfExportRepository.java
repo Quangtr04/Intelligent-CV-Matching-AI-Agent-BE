@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.repository.candidate.resume;
 
+import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumeTemplateHtml;
 import com.example.intelligent_cv_matching_ai_agent.repository.shared.SqlStore;
 import java.util.Map;
 import java.util.Optional;
@@ -32,8 +33,13 @@ public class ResumePdfExportRepository {
             return "";
         }
         Optional<Map<String, Object>> template =
-            db.optional("SELECT html_content FROM resume_templates WHERE id=? FOR SHARE", id);
-        return template.map(row -> java.util.Objects.toString(row.get("html_content"), "")).orElse("");
+            db.optional("SELECT html_content,css_content FROM resume_templates WHERE id=? FOR SHARE", id);
+        return template.map(
+            row -> ResumeTemplateHtml.withCss(
+                java.util.Objects.toString(row.get("html_content"), ""),
+                java.util.Objects.toString(row.get("css_content"), "")
+            )
+        ).orElse("");
     }
 
     public int save(

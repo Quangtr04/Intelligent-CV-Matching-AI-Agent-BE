@@ -1,8 +1,11 @@
 package com.example.intelligent_cv_matching_ai_agent.util.shared.resume;
 
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import java.time.LocalDate;
 import java.util.*;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.array;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.object;
 
 /**
  * A small, explicit document schema; clients edit extracted content before
@@ -16,6 +19,18 @@ public final class ResumeData {
         java.util.regex.Pattern.compile("data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}");
 
     private ResumeData() {
+    }
+
+    public static List<String> languageSkillNames(
+        Map<String, Object> data) {
+        SkillCatalog catalog = SkillCatalog.get();
+        return array(object(data.get("frontend_fields")).get("languages")).stream().map(row -> object(row).get("name"))
+            .filter(String.class::isInstance).map(String.class::cast).map(String::strip)
+            .filter(name -> name.length() <= 150 && name.codePoints().anyMatch(Character::isLetter))
+            .map(
+                name -> catalog.resolve(name).filter(skill -> skill.type().equals("LANGUAGE"))
+                    .map(SkillCatalog.Skill::name).orElse(name)
+            ).distinct().toList();
     }
 
     private static final Map<String, List<String>> SECTIONS = Map.of(
@@ -85,11 +100,15 @@ public final class ResumeData {
                 "interests",
                 "references",
                 "activities",
-                "dob"
+                "dob",
+                "powerPointFormTemplateId"
             )) {
                 if (fields.containsKey(key)) {
                     preserved.put(key, presentationValue(fields.get(key), 0));
                 }
+            }
+            if (fields.containsKey("powerPointFields")) {
+                preserved.put("powerPointFields", normalizePowerPointFields(fields.get("powerPointFields")));
             }
             if (fields.get("avatarUrl") != null) {
                 String avatar = text(fields.get("avatarUrl"), "CV photo", MAX_AVATAR_LENGTH);
@@ -202,6 +221,33 @@ public final class ResumeData {
         } catch (IllegalArgumentException ex) {
             return false;
         }
+    }
+
+    private static Map<String, Object> normalizePowerPointFields(
+        Object value) {
+        if (!(value instanceof Map<?, ?> templates) || templates.size() > 100) {
+            throw ApiException.badRequest("Invalid PowerPoint template fields");
+        }
+        var result = new LinkedHashMap<String, Object>();
+        for (var entry : templates.entrySet()) {
+            String template = text(entry.getKey(), "PowerPoint template", 36);
+            if (!template.matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+                throw ApiException.badRequest("Invalid PowerPoint template ID");
+            }
+            if (!(entry.getValue() instanceof Map<?, ?> fields) || fields.size() > 100) {
+                throw ApiException.badRequest("Invalid PowerPoint template fields");
+            }
+            var values = new LinkedHashMap<String, String>();
+            for (var field : fields.entrySet()) {
+                String name = text(field.getKey(), "PowerPoint field name", 67);
+                if (!name.matches("custom:[\\p{L}\\p{N} _-]{1,60}")) {
+                    throw ApiException.badRequest("Invalid custom PowerPoint field");
+                }
+                values.put(name, text(field.getValue(), "PowerPoint field value", 2000));
+            }
+            result.put(template, values);
+        }
+        return result;
     }
 
     private static Object presentationValue(

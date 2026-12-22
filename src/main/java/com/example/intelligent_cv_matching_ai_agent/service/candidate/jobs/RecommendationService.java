@@ -28,7 +28,7 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 @Service
 public class RecommendationService {
 
-    public static final String VERSION = "recommendation-v7-skill-comparison";
+    public static final String VERSION = "recommendation-v8-skills-position";
 
     private static final int MAX_RESULTS = 10;
 
@@ -214,7 +214,8 @@ public class RecommendationService {
                 var job = new LinkedHashMap<>(source);
                 UUID id = uuid(job.get("id"));
                 var prior = retrieved.get(id);
-                if (prior == null || number(job.get("vector_score"), -1) > number(prior.get("vector_score"), -1)) {
+                RecommendationScores.apply(job, documents.get(i));
+                if (prior == null || number(job.get("final_score"), -1) > number(prior.get("final_score"), -1)) {
                     job.put("document_index", i);
                     retrieved.put(id, job);
                 }
@@ -236,7 +237,6 @@ public class RecommendationService {
         for (var job : ranked) {
             int index = (int) number(job.get("document_index"), 0);
             job.put("source_resume_ids", documents.get(index).resumeIds());
-            RecommendationScores.apply(job);
         }
         ranked.removeIf(job -> !RecommendationScores.hasScore(job));
         ranked.sort(RecommendationScores.ranking());
@@ -277,7 +277,7 @@ public class RecommendationService {
             "timings_ms",
             timings,
             "ranking_policy",
-            "vector_similarity_desc,id",
+            "skills_position_score_desc,id",
             "score_kind",
             RecommendationScores.KIND
         );
@@ -336,7 +336,7 @@ public class RecommendationService {
                             "method",
                             "SIMILARITY_RECOMMENDATION",
                             "score_source",
-                            "PGVECTOR_COSINE",
+                            RecommendationScores.KIND,
                             "score_status",
                             "SCORED",
                             "retrieval",

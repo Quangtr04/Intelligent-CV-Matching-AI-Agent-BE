@@ -31,6 +31,47 @@ class ResumePdfHtmlTests {
         """;
 
     @Test
+    void importedPdfRendersCandidateDataWithoutSourceTextOrFixedPositions() {
+        String template = """
+            <!DOCTYPE html><html><body><main class="pdf-document">
+            <section class="pdf-page">
+            <p class="pdf-line" style="position:absolute" data-cv-field="fullName">Source Candidate</p>
+            <div class="pdf-region" style="position:absolute" data-cv-section="experience"></div>
+            <p class="pdf-line" style="position:absolute">Source Employer</p>
+            </section><section class="pdf-page"><p>Cover Letter • Source Candidate</p></section>
+            <section class="pdf-page"><p>References • original@example.com</p></section>
+            </main></body></html>
+            """;
+        var resume = Map.<String, Object>of(
+            "language",
+            "en",
+            "structured_data",
+            Map.of(
+                "full_name",
+                "Actual Candidate",
+                "email",
+                "actual@example.com",
+                "experience",
+                List.of(
+                    Map.of("job_title", "Engineer", "company_name", "First Employer"),
+                    Map.of("job_title", "Lead", "company_name", "Second Employer")
+                )
+            )
+        );
+        String rendered = ResumePdfHtml.render(resume, template);
+        assertEquals(rendered, ResumePdfHtml.preview(resume, template, "").html());
+        var candidate = Jsoup.parse(rendered);
+        assertTrue(candidate.body().text().contains("Actual Candidate"));
+        assertTrue(candidate.body().text().contains("actual@example.com"));
+        assertTrue(candidate.body().text().contains("First Employer"));
+        assertTrue(candidate.body().text().contains("Second Employer"));
+        assertFalse(candidate.body().text().contains("Source Employer"));
+        assertFalse(candidate.body().text().contains("original@example.com"));
+        assertFalse(candidate.body().text().contains("Cover Letter"));
+        assertTrue(candidate.select(".pdf-page, .pdf-artwork, [style*=absolute]").isEmpty());
+    }
+
+    @Test
     void builderSoftSkillsLanguagesAndAwardsAreEscapedAndPreservedInThePdf() {
         Map<String, Object> data = Map.of(
             "frontend_fields",

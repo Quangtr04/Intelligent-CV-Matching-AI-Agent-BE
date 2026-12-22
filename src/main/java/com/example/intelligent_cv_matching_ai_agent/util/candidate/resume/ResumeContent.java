@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.util.candidate.resume;
 
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -17,9 +18,10 @@ public final class ResumeContent {
         // Reviewed structured content is authoritative; raw extraction is only used
         // before review or when no structure exists.
         Map<String, Object> data = object(resume.get("structured_data"));
-        boolean reviewed = !Objects.toString(data.get("summary"), "").isBlank()
-            || List.of("experience", "education", "projects", "certifications", "skills").stream()
-                .anyMatch(k -> data.get(k) instanceof List<?> rows && !rows.isEmpty());
+        boolean reviewed =
+            !Objects.toString(data.get("summary"), "").isBlank() || !ResumeData.languageSkillNames(data).isEmpty()
+                || List.of("experience", "education", "projects", "certifications", "skills").stream()
+                    .anyMatch(k -> data.get(k) instanceof List<?> rows && !rows.isEmpty());
         String text = reviewed ? mapper.writeValueAsString(data) : Objects.toString(resume.get("raw_content"), "");
 
         return Objects.toString(resume.get("title"), "") + "\n" + text;

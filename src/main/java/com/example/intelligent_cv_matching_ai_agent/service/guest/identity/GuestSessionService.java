@@ -1,5 +1,10 @@
 package com.example.intelligent_cv_matching_ai_agent.service.guest.identity;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.resume.ResumePreviewRequest;
+import com.example.intelligent_cv_matching_ai_agent.dto.response.shared.resume.ResumeTemplatePreviewResponse;
+import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumePdfHtml;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import com.example.intelligent_cv_matching_ai_agent.service.shared.identity.TokenService;
 
 import com.example.intelligent_cv_matching_ai_agent.security.shared.AuthThrottle;
@@ -10,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.text;
 
 @Service
 public class GuestSessionService {
@@ -70,5 +76,23 @@ public class GuestSessionService {
         guest.require(key);
 
         return db.listResumeTemplatesByIsActive();
+    }
+
+    public ResumeTemplatePreviewResponse previewTemplate(
+        String key,
+        UUID id,
+        ResumePreviewRequest request) {
+        var template = templates(key).stream().filter(row -> id.equals(row.get("id"))).findFirst()
+            .orElseThrow(() -> ApiException.notFound("Trial CV template not found"));
+        return ResumePdfHtml.preview(
+            Map.of(
+                "language",
+                request.language() == null ? "vi" : request.language(),
+                "structured_data",
+                ResumeData.normalize(request.structuredData() == null ? Map.of() : request.structuredData())
+            ),
+            text(template.get("html_content")),
+            text(template.get("css_content"))
+        );
     }
 }

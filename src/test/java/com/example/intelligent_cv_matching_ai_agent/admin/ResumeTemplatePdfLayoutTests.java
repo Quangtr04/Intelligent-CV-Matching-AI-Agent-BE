@@ -5,12 +5,19 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumeTemplateDocumentConverter;
 import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumeTemplateHtml;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumePdfToWord;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumePowerPoint;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTemplateBindings;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiResponseData;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
+import java.awt.geom.Rectangle2D;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Base64;
 import java.util.Map;
+import java.util.List;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -25,6 +32,9 @@ import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
@@ -33,6 +43,366 @@ import org.springframework.mock.web.MockMultipartFile;
 class ResumeTemplatePdfLayoutTests {
 
     private final ResumeTemplateDocumentConverter converter = new ResumeTemplateDocumentConverter();
+
+    @Test
+    void joinsTextBoxesAndKeepsOneBindingWhenBothUseTheSameField() throws Exception {
+        byte[] template;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var slide = slides.createSlide();
+            for (String text : List
+                .of("Coursework: {{custom:Coursework}}", "Coursework: {{custom:Coursework}}", "and a thesis")) {
+                slide.createTextBox().setText(text);
+            }
+            slides.write(output);
+            template = output.toByteArray();
+        }
+        byte[] deduplicated = ResumePowerPoint.edit(
+            template,
+            ResumePowerPoint.inspect(template),
+            List.of(),
+            List.of(),
+            new ResumePowerPoint.FieldInsertion(0, 0, null, "merge", 1)
+        );
+        assertEquals(
+            List.of("Coursework: {{custom:Coursework}}", "and a thesis"),
+            ResumePowerPoint.text(deduplicated).lines().toList()
+        );
+        byte[] joined = ResumePowerPoint.edit(
+            deduplicated,
+            ResumePowerPoint.inspect(deduplicated),
+            List.of(),
+            List.of(),
+            new ResumePowerPoint.FieldInsertion(0, 0, null, "merge", 1)
+        );
+        assertEquals("Coursework: {{custom:Coursework}} and a thesis", ResumePowerPoint.text(joined));
+    }
+
+    @Test
+    void insertsAFieldInlineOrMakesSpaceBeforeTheFollowingRow() throws Exception {
+        byte[] template;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var slide = slides.createSlide();
+            var heading = slide.createTextBox();
+            heading.setAnchor(new Rectangle2D.Double(20, 20, 160, 17));
+            heading.setText("{{fullName}}").setFontSize(12d);
+            var next = slide.createTextBox();
+            next.setAnchor(new Rectangle2D.Double(20, 38, 160, 17));
+            next.setText("{{email}}").setFontSize(12d);
+            slides.write(output);
+            template = output.toByteArray();
+        }
+        var original = ResumePowerPoint.inspect(template);
+        byte[] inline = ResumePowerPoint.edit(
+            template,
+            original,
+            List.of(),
+            List.of(),
+            new ResumePowerPoint.FieldInsertion(0, 0, "position", "inline")
+        );
+        assertEquals(
+            "{{fullName}}  {{position}}",
+            String.join("", ResumePowerPoint.inspect(inline).getFirst().getFirst())
+        );
+
+        byte[] below = ResumePowerPoint.edit(
+            template,
+            original,
+            List.of(),
+            List.of(),
+            new ResumePowerPoint.FieldInsertion(0, 0, "position", "below")
+        );
+        try (var slides = new XMLSlideShow(new ByteArrayInputStream(below))) {
+            var boxes = slides.getSlides().getFirst().getShapes().stream().map(XSLFTextShape.class::cast).toList();
+            assertEquals("{{position}}", boxes.get(2).getText());
+            assertTrue(boxes.get(2).getAnchor().getY() > boxes.getFirst().getAnchor().getMaxY());
+            assertTrue(boxes.get(1).getAnchor().getY() > boxes.get(2).getAnchor().getMaxY());
+        }
+    }
+
+    @Test
+    void configuredBindingLimitAppliesToSchemaAndAcceptedResults() {
+        assertEquals(
+            ResumeTemplateBindings.responseSchema(45),
+            AiResponseData.outputFormat("CV_TEMPLATE_BINDINGS", Map.of("max_suggestions", 45))
+        );
+        var rows = List.of(new ResumeTemplateBindings.Row(0, 0, "Alex alex@example.test"));
+        var output = List.of(
+            Map.of("slide", 0, "paragraph", 0, "field", "fullName", "fragment", "Alex"),
+            Map.of("slide", 0, "paragraph", 0, "field", "email", "fragment", "alex@example.test")
+        );
+        assertEquals(1, ResumeTemplateBindings.checkedSuggestions(rows, output, 1).size());
+        assertEquals(2, ResumeTemplateBindings.checkedSuggestions(rows, output, 45).size());
+        assertEquals(30, ResumeTemplateBindings.suggestionLimit(null));
+    }
+
+    @Test
+    void acceptsCustomTemplateFieldsOnlyForAnExplicitSourceLabel() {
+        var rows = List.of(new ResumeTemplateBindings.Row(0, 0, "Thesis: Efficient routing"));
+        var result = ResumeTemplateBindings.checkedSuggestions(
+            rows,
+            List.of(
+                Map.of("slide", 0, "paragraph", 0, "field", "custom:Project", "fragment", "Efficient routing"),
+                Map.of("slide", 0, "paragraph", 0, "field", "custom:Thesis", "fragment", "")
+            )
+        );
+        assertTrue(result.isEmpty());
+        assertEquals(
+            List.of(new ResumeTemplateBindings.Suggestion(0, 0, "Efficient routing", "custom:Thesis")),
+            ResumeTemplateBindings.checkedSuggestions(
+                rows,
+                List.of(Map.of("slide", 0, "paragraph", 0, "field", "custom:Thesis", "fragment", "Efficient routing"))
+            )
+        );
+    }
+
+    @Test
+    void expandsAWholeParagraphBindingWithoutReplacingExistingTokens() {
+        var rows = List.of(
+            new ResumeTemplateBindings.Row(0, 0, "Academic description"),
+            new ResumeTemplateBindings.Row(0, 1, "Email: {{email}}")
+        );
+        var proposed = List.of(
+            Map.of("slide", 0, "paragraph", 0, "field", "education1Description", "fragment", ""),
+            Map.of("slide", 0, "paragraph", 1, "field", "phone", "fragment", "")
+        );
+        var result = ResumeTemplateBindings.checkedSuggestions(rows, proposed);
+        assertEquals(
+            List.of(new ResumeTemplateBindings.Suggestion(0, 0, "Academic description", "education1Description")),
+            result
+        );
+        assertEquals(ResumeTemplateBindings.responseSchema(), AiResponseData.outputFormat("CV_TEMPLATE_BINDINGS"));
+    }
+
+    @Test
+    void keepsOnlyValidNonOverlappingTemplateBindingSuggestions() {
+        var rows = List.of(
+            new ResumeTemplateBindings.Row(0, 2, "Contact: alex@example.test | 0901 234 567"),
+            new ResumeTemplateBindings.Row(1, 0, "A · A · {{education2School}}")
+        );
+        ResumeTemplateBindings.validateRows(rows);
+        var result = ResumeTemplateBindings.checkedSuggestions(
+            rows,
+            List.of(
+                Map.of("slide", 0, "paragraph", 2, "field", "email", "fragment", "alex@example.test"),
+                Map.of("slide", 0, "paragraph", 2, "field", "phone", "fragment", "0901 234 567"),
+                Map.of("slide", 0, "paragraph", 2, "field", "fullName", "fragment", "alex"),
+                Map.of("slide", 0, "paragraph", 2, "field", "fakeField", "fragment", "Contact"),
+                Map.of("slide", 0, "paragraph", 3, "field", "fullName", "fragment", "Alex"),
+                Map.of("slide", 1, "paragraph", 0, "field", "education2Major", "fragment", "education2School"),
+                Map.of("slide", 1, "paragraph", 0, "field", "education2Major", "fragment", "A")
+            )
+        );
+        assertEquals(List.of("email", "phone"), result.stream().map(ResumeTemplateBindings.Suggestion::field).toList());
+    }
+
+    @Test
+    void reopensMovesResizesAndRebindsAnAddedFieldFrame() throws Exception {
+        byte[] template;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            slides.createSlide();
+            slides.write(output);
+            template = output.toByteArray();
+        }
+        byte[] saved = ResumePowerPoint.edit(
+            template,
+            ResumePowerPoint.inspect(template),
+            List.of(new ResumePowerPoint.AddedField(0, "fullName", .1, .2, .4, .1))
+        );
+        var frame = ResumePowerPoint.preview(saved, 0, true).frames().getFirst();
+        assertEquals(.1, frame.x(), .001);
+        assertEquals(.4, frame.width(), .001);
+        byte[] updated = ResumePowerPoint.edit(
+            saved,
+            ResumePowerPoint.inspect(saved),
+            List.of(),
+            List.of(new ResumePowerPoint.FrameChange(0, frame.shapeId(), "email", .25, .35, .3, .15))
+        );
+        var reopened = ResumePowerPoint.preview(updated, 0, true).frames();
+        assertEquals(1, reopened.size());
+        assertEquals(frame.shapeId(), reopened.getFirst().shapeId());
+        assertEquals("email", reopened.getFirst().field());
+        assertEquals(.25, reopened.getFirst().x(), .001);
+        assertEquals(.35, reopened.getFirst().y(), .001);
+        assertEquals(.3, reopened.getFirst().width(), .001);
+        assertEquals(.15, reopened.getFirst().height(), .001);
+        byte[] unbound = ResumePowerPoint.edit(
+            updated,
+            ResumePowerPoint.inspect(updated),
+            List.of(),
+            List.of(new ResumePowerPoint.FrameChange(0, frame.shapeId(), "", .25, .35, .3, .15))
+        );
+        var blank = ResumePowerPoint.preview(unbound, 0, true).frames().getFirst();
+        assertEquals(frame.shapeId(), blank.shapeId());
+        assertEquals("", blank.field());
+        assertTrue(ResumePowerPoint.templateForm(unbound).fields().isEmpty());
+    }
+
+    @Test
+    void includesWrappedTextThatExtendsBelowTheNominalTextBox() throws Exception {
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var box = slides.createSlide().createTextBox();
+            box.setAnchor(new Rectangle2D.Double(20, 20, 100, 12));
+            box.setWordWrap(true);
+            box.setText("Designed and implemented automated systems.").setFontSize(14d);
+            slides.write(output);
+            var preview = ResumePowerPoint.preview(output.toByteArray(), 0);
+            assertTrue(preview.regions().getFirst().height() * preview.height() > 24);
+        }
+    }
+
+    @Test
+    void discoversOnlyBoundFieldsAndFillsTemplateSpecificCustomValues() throws Exception {
+        byte[] template;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var body = slides.createSlide().createTextBox();
+            body.setText("Experience · {{fullName}} · {{notSupported}}");
+            var paragraph = body.addNewTextParagraph();
+            paragraph.addNewTextRun().setText("{{education2");
+            paragraph.addNewTextRun().setText("School}} · {{custom:Mã chứng chỉ}} · {{fullName}}");
+            slides.write(output);
+            template = output.toByteArray();
+        }
+        var form = ResumePowerPoint.templateForm(template);
+        assertEquals("pptx", form.format());
+        assertEquals(1, form.slideCount());
+        assertEquals(List.of("fullName", "education2School", "custom:Mã chứng chỉ"), form.fields());
+        String id = "800e4af3-4031-4638-95cd-1962c7332bb1";
+        var data = ResumeData.normalize(
+            Map.of(
+                "full_name",
+                "Candidate",
+                "education",
+                List.of(Map.of(), Map.of("school_name", "Second School")),
+                "frontend_fields",
+                Map.of("powerPointFields", Map.of(id, Map.of("custom:Mã chứng chỉ", "CV-123")))
+            )
+        );
+        var presentation = (Map<?, ?>) data.get("frontend_fields");
+        assertEquals(Map.of(id, Map.of("custom:Mã chứng chỉ", "CV-123")), presentation.get("powerPointFields"));
+        var filled = ResumePowerPoint.fill(template, data, Map.of("custom:Mã chứng chỉ", "CV-123"));
+        assertTrue(ResumePowerPoint.text(filled).contains("Second School · CV-123 · Candidate"));
+        assertFalse(ResumePowerPoint.text(ResumePowerPoint.fill(template, data)).contains("{{custom:"));
+    }
+
+    @Test
+    void fillsIndividualExperienceAndEducationFieldsInCvOrder() throws Exception {
+        byte[] template;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var slide = slides.createSlide();
+            slide.createTextBox().setText("{{experience2Company}} · {{experience2Role}} · {{experience2StartDate}}");
+            slide.createTextBox()
+                .setText("{{education1School}} · {{education1Major}} · {{education1Gpa}} · {{education1Description}}");
+            slide.createTextBox().setText("{{education2School}}");
+            slides.write(output);
+            template = output.toByteArray();
+        }
+        var result = ResumePowerPoint.text(
+            ResumePowerPoint.fill(
+                template,
+                Map.of(
+                    "experience",
+                    List.of(
+                        Map.of("company_name", "First Company"),
+                        Map.of("company_name", "Second Company", "job_title", "Developer", "start_date", "2024-06-01")
+                    ),
+                    "education",
+                    List.of(
+                        Map.of(
+                            "school_name",
+                            "Example University",
+                            "major",
+                            "Software Engineering",
+                            "gpa",
+                            "3.7",
+                            "description",
+                            "Studied software design."
+                        )
+                    )
+                )
+            )
+        );
+        assertEquals(
+            "Second Company · Developer · 06/2024\nExample University · Software Engineering · 3.7"
+                + " · Studied software design.",
+            result.strip()
+        );
+    }
+
+    @Test
+    void convertsPdfToPowerPointAndEditsTextWithoutMovingShapes() throws Exception {
+        byte[] pdf = pdfBytes(
+            new PDRectangle(250, 200),
+            null,
+            0,
+            (
+                document,
+                content) -> {
+                content.setNonStrokingColor(Color.YELLOW);
+                content.addRect(0, 0, 250, 200);
+                content.fill();
+                text(content, 20, 160, "NAME", Standard14Fonts.FontName.HELVETICA_BOLD, Color.BLUE);
+            }
+        );
+        byte[] pptx = ResumePowerPoint.fromPdf(pdf);
+        assertEquals(List.of(List.of(List.of("NAME"))), ResumePowerPoint.inspect(pptx));
+        var preview = ResumePowerPoint.preview(pptx, 0);
+        assertTrue(preview.image().startsWith("data:image/png;base64,"));
+        assertEquals(250, preview.width());
+        assertEquals(.08, preview.regions().getFirst().x(), .001);
+        byte[] withNewFields = ResumePowerPoint.edit(
+            pptx,
+            ResumePowerPoint.inspect(pptx),
+            List.of(
+                new ResumePowerPoint.AddedField(0, "fullName", .1, .4),
+                new ResumePowerPoint.AddedField(0, "custom:Mã chứng chỉ", .4, .7)
+            )
+        );
+        ResumePowerPoint.validateTemplate(withNewFields);
+        assertTrue(ResumePowerPoint.text(withNewFields).contains("{{custom:Mã chứng chỉ}}"));
+        assertEquals(3, ResumePowerPoint.preview(withNewFields, 0).regions().size());
+        byte[] edited = ResumePowerPoint.edit(pptx, List.of(List.of(List.of("{{fullName}}"))));
+        ResumePowerPoint.validateTemplate(edited);
+        byte[] filled = ResumePowerPoint.fill(edited, Map.of("full_name", "Test Candidate"));
+        try (var before = new XMLSlideShow(new ByteArrayInputStream(pptx));
+            var after = new XMLSlideShow(new ByteArrayInputStream(edited))) {
+            var original = before.getSlides().getFirst().getShapes();
+            var saved = after.getSlides().getFirst().getShapes();
+            assertEquals(2, original.size());
+            assertEquals(original.size(), saved.size());
+            assertEquals(original.getFirst().getClass(), saved.getFirst().getClass());
+            Rectangle2D position = ((XSLFTextShape) original.get(1)).getAnchor();
+            assertEquals(position, ((XSLFTextShape) saved.get(1)).getAnchor());
+        }
+        assertEquals("Test Candidate", ResumePowerPoint.text(filled));
+    }
+
+    @Test
+    void keepsEditableWordColumnsAndTextStyles() throws Exception {
+        byte[] pdf = pdfBytes(
+            new PDRectangle(250, 200),
+            null,
+            0,
+            (
+                document,
+                content) -> {
+                text(content, 20, 160, "SKILLS", Standard14Fonts.FontName.HELVETICA_BOLD, Color.BLUE);
+                text(content, 120, 160, "SUMMARY", Standard14Fonts.FontName.HELVETICA_OBLIQUE, Color.RED);
+                text(content, 20, 120, "Java", Standard14Fonts.FontName.HELVETICA, Color.BLACK);
+            }
+        );
+        try (var word = new XWPFDocument(new ByteArrayInputStream(ResumePdfToWord.convert(pdf)))) {
+            var heading = word.getParagraphs().getFirst();
+            assertEquals("SKILLS\tSUMMARY", heading.getText());
+            assertEquals(400, heading.getIndentationLeft());
+            assertEquals("2400", heading.getCTP().getPPr().getTabs().getTabArray(0).getPos().toString());
+            assertEquals(12, heading.getRuns().getFirst().getFontSizeAsDouble(), .01);
+            assertEquals("0000FF", heading.getRuns().getFirst().getColor().toUpperCase(java.util.Locale.ROOT));
+            assertTrue(heading.getRuns().getFirst().isBold());
+            assertTrue(heading.getRuns().getLast().isItalic());
+            assertTrue(word.getParagraphs().get(1).getSpacingBefore() > 0);
+            assertEquals("5000", word.getDocument().getBody().getSectPr().getPgSz().getW().toString());
+        }
+    }
 
     @Test
     void separatesColumnsOnTheSameBaselineAndKeepsTheirActualPageCoordinates() throws Exception {

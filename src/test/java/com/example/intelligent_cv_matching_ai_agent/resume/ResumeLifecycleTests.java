@@ -70,6 +70,35 @@ class ResumeLifecycleTests {
     }
 
     @Test
+    void confirmationSynchronizesForeignLanguageAndRemovesItOnReconfirmation() {
+        ready();
+        UUID english = UUID.randomUUID();
+        when(db.json(any())).thenReturn(new SqlStore.JsonValue("{}"));
+        when(db.scalar(startsWith("INSERT INTO skills"), eq("English"), eq("english"))).thenReturn(english);
+        String insert = "INSERT INTO resume_skills(resume_id,skill_id,proficiency_level,"
+            + "years_experience,source) VALUES (?,?,?,?,?)";
+        var languages = Map.of("languages", List.of(Map.of("name", "Tiếng Anh", "level", "IELTS 7.0")));
+
+        service.confirm(id, Map.of("structured_data", Map.of("frontend_fields", languages)));
+        verify(db).update(insert, id, english, null, null, "REVIEWED");
+        clearInvocations(db);
+
+        service.confirm(
+            id,
+            Map.of(
+                "structured_data",
+                Map.of("frontend_fields", languages, "skills", List.of(Map.of("name", "English")))
+            )
+        );
+        verify(db).update(insert, id, english, null, null, "REVIEWED");
+        clearInvocations(db);
+
+        service.confirm(id, Map.of("structured_data", Map.of("summary", "Developer")));
+        verify(db).update("DELETE FROM resume_skills WHERE resume_id=?", id);
+        verify(db, never()).update(insert, id, english, null, null, "REVIEWED");
+    }
+
+    @Test
     void titleChangesInvalidateDependentRoadmaps() {
         Map<String, Object> resume = ready();
         List<Map<String, Object>> writes = new ArrayList<>();

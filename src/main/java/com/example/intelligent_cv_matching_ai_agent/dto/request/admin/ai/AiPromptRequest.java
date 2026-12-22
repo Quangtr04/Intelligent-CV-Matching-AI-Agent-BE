@@ -15,6 +15,17 @@ public record AiPromptRequest(
     String systemPrompt,
     @NotBlank
     @Size(max = 50000)
-    String userPromptTemplate
+    String userPromptTemplate,
+    @Min(1)
+    @Max(100)
+    Integer maxSuggestions
 ) {
+
+    public AiPromptRequest(
+        String featureCode,
+        String name,
+        String systemPrompt,
+        String userPromptTemplate) {
+        this(featureCode, name, systemPrompt, userPromptTemplate, null);
+    }
 }

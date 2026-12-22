@@ -1,8 +1,11 @@
 package com.example.intelligent_cv_matching_ai_agent.service.candidate.resume;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.resume.ResumePreviewRequest;
+import com.example.intelligent_cv_matching_ai_agent.dto.response.shared.resume.ResumeTemplatePreviewResponse;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeFileExtractor;
 
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTextParser;
 
 import com.example.intelligent_cv_matching_ai_agent.service.shared.ai.AiService;
@@ -39,6 +42,7 @@ import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvSupportResponseSchema;
 import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.array;
 import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.object;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.text;
 
 @Service
 public class ResumeService {
@@ -110,6 +114,85 @@ public class ResumeService {
         return db.listResumeTemplatesByIsActive();
     }
 
+    public List<Map<String, Object>> templatesWithAccess() {
+        return templatesWithAccess(current.id());
+    }
+
+    List<Map<String, Object>> templatesWithAccess(
+        UUID owner) {
+        String tier = currentTemplateTier(owner);
+        return templates().stream().map(template -> {
+            Map<String, Object> annotated = new LinkedHashMap<>(template);
+            annotated.put("can_use", permittedTemplate(template, tier));
+            annotated.put("requires_paid_plan", !permittedTemplate(template, "FREE"));
+            annotated.put("current_tier_code", tier);
+            return annotated;
+        }).toList();
+    }
+
+    public Map<String, Object> activeTemplate(
+        UUID id) {
+        return db.findResumeTemplateById(id).filter(row -> Boolean.TRUE.equals(row.get("is_active")))
+            .orElseThrow(() -> ApiException.notFound("CV template not found"));
+    }
+
+    public ResumeTemplatePreviewResponse samplePreview(
+        UUID id) {
+        var template = activeTemplate(id);
+        return ResumePdfHtml.samplePreview(
+            text(template.get("html_content")),
+            text(template.get("css_content")),
+            text(template.get("language"))
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public ResumeTemplatePreviewResponse previewDraft(
+        UUID id,
+        ResumePreviewRequest request) {
+        UUID user = current.id();
+        var template = activeTemplate(id);
+        requireAllowedTemplate(template);
+        String language = ResumeInput.language(request.language());
+        Map<String, Object> data =
+            ResumeData.normalize(request.structuredData() == null ? Map.of() : request.structuredData());
+        if (request.structuredData() == null) {
+            ResumeIdentity.populateAvailable(data, db.getCvIdentity(user));
+            db.findCandidateProfilesByUserId(user).ifPresent(profile -> {
+                data.put("summary", text(profile.get("profile_summary")));
+                data.put("position", text(profile.get("current_job_title")));
+            });
+        }
+        return renderPreview(Map.of("language", language, "structured_data", data), template);
+    }
+
+    public ResumeTemplatePreviewResponse preview(
+        UUID id) {
+        Map<String, Object> resume = owned(id);
+        return renderPreview(resume, savedTemplateWithAccess(resume));
+    }
+
+    public void requireSavedTemplateAccess(
+        UUID id) {
+        savedTemplateWithAccess(owned(id));
+    }
+
+    private Map<String, Object> savedTemplateWithAccess(
+        Map<String, Object> resume) {
+        UUID template = ResumeInput.optionalUuid(resume.get("template_id"));
+        if (template == null)
+            return Map.of();
+        Map<String, Object> row = db.findResumeTemplateById(template).orElse(Map.of());
+        requireAllowedTemplate(row);
+        return row;
+    }
+
+    private ResumeTemplatePreviewResponse renderPreview(
+        Map<String, Object> resume,
+        Map<String, Object> template) {
+        return ResumePdfHtml.preview(resume, text(template.get("html_content")), text(template.get("css_content")));
+    }
+
     public List<Map<String, Object>> list() {
         return db.listResumesByUserId(current.id());
     }
@@ -127,6 +210,15 @@ public class ResumeService {
         Map<String, Object> resume = new LinkedHashMap<>(owned(id));
         UUID template = ResumeInput.optionalUuid(resume.get("template_id"));
         resume.put("template", template == null ? null : db.findResumeTemplateById(template).orElse(null));
+        String original = text(resume.get("original_file_url"));
+        if (original.endsWith(".pdf")) {
+            resume.put("original_document_format", "pdf");
+        }
+        resume.put(
+            "has_word_document",
+            Boolean.TRUE.equals(object(resume.get("template")).get("has_word_document")) || original.endsWith(".docx")
+                || original.endsWith(".pdf") || original.endsWith(".pptx")
+        );
         resume.put("experiences", db.listResumeExperiencesByResumeId(id));
         resume.put("educations", db.listResumeEducationsByResumeId(id));
         resume.put("projects", db.listResumeProjectsByResumeId(id));
@@ -344,6 +436,7 @@ public class ResumeService {
         Map<String, Object> before = owned(id);
         if ("ARCHIVED".equals(before.get("status").toString()))
             throw ApiException.conflict("Archived CV cannot be confirmed");
+        savedTemplateWithAccess(before);
 
         Map<String, Object> data = ResumeData.normalize(
             input.containsKey("structured_data") ? ResumeInput.document(input) : object(before.get("structured_data"))
@@ -540,6 +633,25 @@ public class ResumeService {
         return ResumeContent.canonicalText(mapper, resume);
     }
 
+    Map<String, Object> wordReview(
+        UUID id,
+        String source) {
+        Map<String, Object> resume = new LinkedHashMap<>(owned(id));
+        Map<String, Object> data = ResumeData.normalize(ResumeTextParser.parse(source));
+        ResumeIdentity.fromProfile(data, db.getCvIdentity(current.id()), text(resume.get("language")), true);
+        resume.put("structured_data", data);
+        return resume;
+    }
+
+    byte[] readStoredFile(
+        String key) {
+        try {
+            return storage.read(key);
+        } catch (Exception error) {
+            throw ApiException.notFound("Stored CV file is unavailable");
+        }
+    }
+
     public ResumeDownloadResponse download(
         UUID id,
         boolean text) {
@@ -605,19 +717,23 @@ public class ResumeService {
         db.deleteResumeSkillsByResumeId(resume);
 
         Set<UUID> seen = new HashSet<>();
+        Set<String> skillNames = new HashSet<>();
+        SkillCatalog catalog = SkillCatalog.get();
 
         for (Object item : (List<?>) data.get("skills")) {
             Map<String, Object> row = object(item);
             UUID skill = ResumeInput.optionalUuid(row.get("skill_id"));
 
-            if (skill != null)
-                db.getSkillsById(skill);
-            else {
-                String name = row.get("name").toString();
-                String slug = ResumeInput.skillSlug(name);
-
-                skill = (UUID) db.readSkills(name, slug);
+            String name;
+            if (skill != null) {
+                name = text(db.getSkillsById(skill).get("name"));
+            } else {
+                name = row.get("name").toString();
+                name = catalog.resolve(name).filter(entry -> entry.type().equals("LANGUAGE"))
+                    .map(SkillCatalog.Skill::name).orElse(name);
+                skill = (UUID) db.readSkills(name, ResumeInput.skillSlug(name));
             }
+            skillNames.add(catalog.comparisonKey(name));
 
             if (seen.add(skill))
                 db.updateResumeSkills(
@@ -628,26 +744,44 @@ public class ResumeService {
                     "REVIEWED"
                 );
         }
+
+        for (String name : ResumeData.languageSkillNames(data)) {
+            if (!skillNames.add(catalog.comparisonKey(name)))
+                continue;
+            UUID skill = (UUID) db.readSkills(name, ResumeInput.skillSlug(name));
+            if (seen.add(skill))
+                db.updateResumeSkills(resume, skill, null, null, "REVIEWED");
+        }
+    }
+
+    void requireAllowedTemplate(
+        UUID templateId) {
+        requireAllowedTemplate(db.getResumeTemplatesById(templateId));
     }
 
     private void requireAllowedTemplate(
-        UUID templateId) {
-        Map<String, Object> row = db.getResumeTemplatesById(templateId);
+        Map<String, Object> row) {
         if (row == null) {
             return;
         }
-        Object allowedRaw = row.get("allowed_tier_codes");
-        if (allowedRaw instanceof Collection<?> allowed && !allowed.isEmpty()) {
-            String tierCode = db.findEffectiveSubscriptionTierCode(current.id())
-                .map(t -> Objects.toString(t.get("tier_code"), "FREE")).orElse("FREE");
-            boolean permitted =
-                allowed.stream().anyMatch(code -> tierCode.equalsIgnoreCase(Objects.toString(code, "").strip()));
-            if (!permitted) {
-                throw ApiException.forbidden(
-                    "This CV template is not available in your current subscription package (" + tierCode + ")"
-                );
-            }
+        List<?> allowed = array(row.get("allowed_tier_codes"));
+        if (!allowed.isEmpty() && !permittedTemplate(row, currentTemplateTier(current.id()))) {
+            String tiers = allowed.stream().map(Objects::toString).collect(java.util.stream.Collectors.joining(", "));
+            throw ApiException.forbidden("This CV template requires an active subscription: " + tiers);
         }
+    }
+
+    private String currentTemplateTier(
+        UUID owner) {
+        return db.findEffectiveSubscriptionTierCode(owner).map(t -> Objects.toString(t.get("tier_code"), "FREE"))
+            .orElse("FREE");
+    }
+
+    private boolean permittedTemplate(
+        Map<String, Object> template,
+        String tier) {
+        List<?> allowed = array(template.get("allowed_tier_codes"));
+        return allowed.isEmpty() || allowed.stream().anyMatch(code -> tier.equalsIgnoreCase(text(code).strip()));
     }
 
     private void invalidate(
@@ -700,6 +834,13 @@ public class ResumeService {
         Map<String, Object> section = new LinkedHashMap<>();
         if (input.field() != null) {
             section.put("field", input.field());
+            if ("education".equals(input.field())) {
+                data.put(
+                    "section_instruction",
+                    "Write one or two concise sentences about this education entry using its supplied facts. "
+                        + "Do not infer coursework, achievements, GPA, credentials, or activities."
+                );
+            }
         }
         for (Map.Entry<String, String> entry : Map.of(
             "current_text",

@@ -1,6 +1,8 @@
 # Mẫu CV lưu dưới dạng HTML
 
-Từ V19, nội dung trình bày của mẫu CV chỉ lưu dưới dạng **HTML kèm CSS** trong `resume_templates.html_content`. Frontend nhận HTML từ API,
+V56 bổ sung CSS riêng và placeholder động trên cùng bảng mẫu. Xem [ví dụ HTML, cú pháp vòng lặp và API xem trước](dynamic-resume-templates.md).
+
+V19 chuyển nội dung trình bày của mẫu CV sang **HTML kèm CSS** trong `resume_templates.html_content`. Frontend nhận HTML từ API,
 điền nội dung CV vào các vị trí dành sẵn rồi hiển thị bản CV. Admin có thể tải file `.html`, dán mã HTML hoặc
 nhập PDF/Word để chuyển thành bản nháp HTML/CSS rồi chỉnh sửa trước khi lưu. Metadata tên, ngôn ngữ, mô tả
 và quyền sử dụng vẫn nằm trong bản ghi template;

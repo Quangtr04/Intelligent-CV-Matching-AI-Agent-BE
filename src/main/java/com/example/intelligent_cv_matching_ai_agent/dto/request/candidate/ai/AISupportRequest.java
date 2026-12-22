@@ -34,7 +34,7 @@ public record AISupportRequest(
     @Pattern(regexp = "vi|en")
     String language,
 
-    @Pattern(regexp = "summary|experience|project")
+    @Pattern(regexp = "summary|experience|education|project")
     String field,
 
     @Size(max = 8000)
