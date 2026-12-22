@@ -74,6 +74,206 @@ class ResumeTemplateAdminIntegrationTests {
     }
 
     @Test
+    void dynamicTemplatesPersistDerivedMetadataAndPreviewOnlyOwnedCvData() throws Exception {
+        String html = "<h1>{{fullName}}</h1><p>{{professionalSummary}}</p>"
+            + "<ul>{{#each skills}}<li>{{this}}</li>{{/each}}</ul>";
+        String css = "h1 { color: navy; }";
+        String previewBody = mapper.writeValueAsString(Map.of("htmlContent", html, "cssContent", css));
+        Object count = db.scalar("SELECT count(*) FROM resume_templates");
+        mvc.perform(
+            post(BASE + "/preview").header("Authorization", candidate).contentType(MediaType.APPLICATION_JSON)
+                .content(previewBody)
+        ).andExpect(status().isForbidden());
+        mvc.perform(get(BASE + "/placeholders").header("Authorization", admin)).andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value("fullName"));
+        mvc.perform(
+            post(BASE + "/preview").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(previewBody)
+        ).andExpect(status().isOk()).andExpect(jsonPath("$.placeholders[2].type").value("ARRAY"));
+        assertEquals(count, db.scalar("SELECT count(*) FROM resume_templates"));
+
+        Map<String, Object> body = request();
+        body.put("htmlContent", html);
+        body.put("cssContent", css);
+        Map<String, Object> created = response(
+            mvc.perform(
+                post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(body))
+            ).andExpect(status().isOk()).andExpect(jsonPath("$.css_content").value(css))
+                .andExpect(jsonPath("$.placeholders[0].id").value("fullName")).andReturn()
+        );
+        String id = created.get("id").toString();
+        assertEquals(
+            3,
+            db.scalar("SELECT jsonb_array_length(placeholders) FROM resume_templates WHERE id=?", UUID.fromString(id))
+        );
+        mvc.perform(get("/api/v1/resumes/templates/" + id).header("Authorization", candidate))
+            .andExpect(status().isOk());
+        var cvBody = Map.of(
+            "title",
+            "Dynamic CV",
+            "template_id",
+            id,
+            "structured_data",
+            Map.of("summary", "Owned candidate summary", "skills", List.of("Java", "GitLab"))
+        );
+        Map<String, Object> cv = response(
+            mvc.perform(
+                post("/api/v1/resumes").header("Authorization", candidate).contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(cvBody))
+            ).andExpect(status().isOk()).andReturn()
+        );
+        String previewUrl = "/api/v1/resumes/" + cv.get("id") + "/preview";
+        Map<String, Object> owned = response(
+            mvc.perform(get(previewUrl).header("Authorization", candidate)).andExpect(status().isOk()).andReturn()
+        );
+        String rendered = (String) owned.get("html");
+        assertTrue(rendered.contains("Owned candidate summary"));
+        assertTrue(rendered.contains("color: navy"));
+        assertEquals(List.of("Java", "GitLab"), org.jsoup.Jsoup.parse(rendered).select("li").eachText());
+        mvc.perform(get(previewUrl).header("Authorization", token("CANDIDATE"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void paidTemplateRequiresActiveSubscribedTierInCatalogAndRecommendation() throws Exception {
+        UUID user = createUser("CANDIDATE");
+        String bearer = "Bearer " + tokens.issue(user).get("accessToken");
+        Map<String, Object> body = request();
+        body.put("allowedTierCodes", List.of("PRO"));
+        body.put("htmlContent", "<h1>{{fullName}}</h1><p>{{professionalSummary}}</p>");
+        body.put("cssContent", "h1 { color: navy; }");
+        String template = response(
+            mvc.perform(
+                post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(body))
+            ).andExpect(status().isOk()).andReturn()
+        ).get("id").toString();
+        UUID session = db.insert(
+            "resume_generation_sessions",
+            Map.of(
+                "user_id",
+                user,
+                "source_type",
+                "CUSTOM_JD",
+                "jd_text",
+                "Developer vacancy",
+                "language",
+                "vi",
+                "analysis",
+                db.json(Map.of("template_ids", List.of(template))),
+                "analysis_key",
+                "paid-template-test"
+            )
+        );
+        String generation = "/api/v1/resumes/generation/" + session;
+        String selection = mapper.writeValueAsString(Map.of("templateId", template));
+        String cv = mapper.writeValueAsString(
+            Map.of("title", "Premium CV", "template_id", template, "structured_data", Map.of("summary", "Developer"))
+        );
+
+        mvc.perform(get("/api/v1/resumes/templates/access").header("Authorization", bearer)).andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.id == '" + template + "')].can_use", org.hamcrest.Matchers.contains(false)))
+            .andExpect(
+                jsonPath("$[?(@.id == '" + template + "')].requires_paid_plan", org.hamcrest.Matchers.contains(true))
+            );
+        mvc.perform(get(generation).header("Authorization", bearer)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.templates[0].can_use").value(false));
+        var adminSample = response(
+            mvc.perform(
+                post(BASE + "/preview").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(
+                    mapper.writeValueAsString(
+                        Map.of(
+                            "htmlContent",
+                            body.get("htmlContent"),
+                            "cssContent",
+                            body.get("cssContent"),
+                            "language",
+                            "vi"
+                        )
+                    )
+                )
+            ).andExpect(status().isOk()).andReturn()
+        );
+        var candidateSample = response(
+            mvc.perform(
+                get("/api/v1/resumes/templates/" + template + "/sample-preview").header("Authorization", bearer)
+            ).andExpect(status().isOk()).andReturn()
+        );
+        assertEquals(adminSample.get("html"), candidateSample.get("html"));
+        assertTrue(candidateSample.get("html").toString().contains("color: navy"));
+        mvc.perform(
+            put(generation + "/template").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content(selection)
+        ).andExpect(status().isForbidden());
+        mvc.perform(
+            post("/api/v1/resumes").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content(cv)
+        ).andExpect(status().isForbidden());
+
+        UUID subscription = db.insert(
+            "user_subscriptions",
+            Map.of(
+                "user_id",
+                user,
+                "tier_id",
+                db.scalar("SELECT id FROM subscription_tiers WHERE tier_code='PRO'"),
+                "expires_at",
+                OffsetDateTime.now().plusDays(1)
+            )
+        );
+        mvc.perform(
+            put(generation + "/template").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content(selection)
+        ).andExpect(status().isOk()).andExpect(jsonPath("$.templates[0].can_use").value(true));
+        String resume = response(
+            mvc.perform(
+                post("/api/v1/resumes").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                    .content(cv)
+            ).andExpect(status().isOk()).andReturn()
+        ).get("id").toString();
+        db.update(
+            "UPDATE user_subscriptions SET started_at=now()-interval '1 day',expires_at=now()-interval '1 minute' "
+                + "WHERE id=?",
+            subscription
+        );
+        mvc.perform(get(generation + "/candidate").header("Authorization", bearer)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/resumes/" + resume + "/confirm").header("Authorization", bearer))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deletesUnusedTemplateAndRejectsDeletionWhenAttachedToCv() throws Exception {
+        String body = mapper.writeValueAsString(request());
+        String unused = response(
+            mvc.perform(post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn()
+        ).get("id").toString();
+        mvc.perform(delete(BASE + "/" + unused).header("Authorization", candidate)).andExpect(status().isForbidden());
+        mvc.perform(delete(BASE + "/" + unused).header("Authorization", admin)).andExpect(status().isNoContent());
+        mvc.perform(get(BASE + "/" + unused).header("Authorization", admin)).andExpect(status().isNotFound());
+
+        String used = response(
+            mvc.perform(post(BASE).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn()
+        ).get("id").toString();
+        mvc.perform(
+            post("/api/v1/resumes").header("Authorization", candidate).contentType(MediaType.APPLICATION_JSON).content(
+                mapper.writeValueAsString(
+                    Map.of(
+                        "title",
+                        "CV with template",
+                        "template_id",
+                        used,
+                        "structured_data",
+                        Map.of("summary", "Developer")
+                    )
+                )
+            )
+        ).andExpect(status().isOk());
+        mvc.perform(delete(BASE + "/" + used).header("Authorization", admin)).andExpect(status().isConflict());
+        mvc.perform(get(BASE + "/" + used).header("Authorization", admin)).andExpect(status().isOk());
+    }
+
+    @Test
     void migratedSeedTemplatesContainSafeHtmlAndSupportedLanguageCodes() {
         Map<String, Object> english =
             db.one("SELECT * FROM resume_templates WHERE id='30000000-0000-0000-0000-000000000001'");
@@ -440,7 +640,12 @@ class ResumeTemplateAdminIntegrationTests {
 
     private String token(
         String role) {
-        UUID id = db.insert(
+        return "Bearer " + tokens.issue(createUser(role)).get("accessToken");
+    }
+
+    private UUID createUser(
+        String role) {
+        return db.insert(
             "users",
             Map.of(
                 "email",
@@ -459,7 +664,6 @@ class ResumeTemplateAdminIntegrationTests {
                 role
             )
         );
-        return "Bearer " + tokens.issue(id).get("accessToken");
     }
 
     private Map<String, Object> response(

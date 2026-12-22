@@ -8,27 +8,76 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RecommendationScoresTests {
 
-    @Test
-    void vectorSimilarityDeterminesScoreAndOrder() {
-        var lower = fields("id", "a", "rule_score", 1.0, "vector_score", 0.4);
-        var higher = fields("id", "b", "rule_score", 0.1, "vector_score", 0.9);
-        var jobs = new ArrayList<>(List.of(lower, higher));
-        jobs.forEach(RecommendationScores::apply);
-        jobs.sort(RecommendationScores.ranking());
-        assertSame(higher, jobs.getFirst());
-        assertEquals(0.9, higher.get("final_score"));
-        assertEquals(RecommendationScores.KIND, RecommendationScores.assessment(higher).get("score_kind"));
+    private CandidateSearchProfile.Document candidate(
+        String title,
+        Set<String> skills) {
+        return new CandidateSearchProfile.Document(
+            List.of(),
+            fields("desired_job_title", title),
+            "",
+            "",
+            new QuickJobMatcher.Evidence(skills, "", null, false),
+            Map.of()
+        );
     }
 
     @Test
-    void negativeSimilarityDisplaysZeroAndMissingVectorsRemainUnscored() {
-        var negative = fields("vector_score", -0.25, "rule_score", 1.0);
-        var fallback = fields("rule_score", 0.6);
-        RecommendationScores.apply(negative);
-        RecommendationScores.apply(fallback);
-        assertEquals(0.0, negative.get("final_score"));
-        assertEquals(null, fallback.get("final_score"));
-        assertEquals("RECOMMENDATION_VECTOR_SIMILARITY", RecommendationScores.assessment(fallback).get("score_kind"));
+    void skillCoverageAndPositionDetermineScoreAndOrderBeforeTakingTopResults() {
+        var candidate = candidate("Frontend Dev", Set.of("React", "Docker"));
+        var lower = fields(
+            "id",
+            "a",
+            "job_title",
+            "Frontend Developer",
+            "vector_score",
+            0.95,
+            "skills",
+            List.of(fields("name", "Python"))
+        );
+        var higher = fields(
+            "id",
+            "b",
+            "job_title",
+            "Senior Front-end Developer",
+            "vector_score",
+            0.4,
+            "skills",
+            List.of(
+                fields("name", "React"),
+                fields("name", "React.js"),
+                fields("name", "Docker"),
+                fields("name", "Java"),
+                fields("name", "SQL")
+            )
+        );
+        var jobs = new ArrayList<>(List.of(lower, higher));
+        jobs.forEach(job -> RecommendationScores.apply(job, candidate));
+        jobs.sort(RecommendationScores.ranking());
+        assertSame(higher, jobs.getFirst());
+        var assessment = RecommendationScores.assessment(higher);
+        assertEquals(0.55, number(assessment.get("score"), -1), 0.000001);
+        assertEquals(0.1, number(lower.get("final_score"), -1), 0.000001);
+        assertEquals(0.90, assessment.get("skill_weight"));
+        assertEquals(0.10, assessment.get("position_weight"));
+        assertEquals(2, assessment.get("skill_match_count"));
+        assertEquals(4, assessment.get("skill_total"));
+        assertEquals(1.0, assessment.get("position_similarity"));
+        assertEquals(RecommendationScores.KIND, assessment.get("score_kind"));
+    }
+
+    @Test
+    void missingInputsDoNotRedistributeWeightsOrTreatVectorScoreAsSuitability() {
+        var titleOnly = fields("job_title", "Backend Developer");
+        RecommendationScores.apply(titleOnly, candidate("Backend Developer", Set.of()));
+        assertEquals(0.10, titleOnly.get("final_score"));
+        var skillOnly = fields("job_title", "Backend Developer", "skills", List.of(fields("name", "Java")));
+        RecommendationScores.apply(skillOnly, candidate("", Set.of("Java")));
+        assertEquals(0.90, skillOnly.get("final_score"));
+        assertNull(RecommendationScores.assessment(skillOnly).get("position_similarity"));
+        var noEvidence = fields("vector_score", 0.9);
+        RecommendationScores.apply(noEvidence, candidate("", Set.of()));
+        assertFalse(RecommendationScores.hasScore(noEvidence));
+        assertNull(noEvidence.get("final_score"));
     }
 
     @Test

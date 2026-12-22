@@ -28,6 +28,7 @@ public final class AiFeatureCatalog {
         new Feature("CV_ANALYZE", "Phân tích CV", "Đánh giá nội dung, cách viết và khả năng đọc CV."),
         new Feature("CV_PROFILE_ALIGNMENT", "Đối chiếu CV với hồ sơ", "So sánh CV với hồ sơ và mục tiêu nghề nghiệp."),
         new Feature("CV_AI_SUPPORT", "Hỗ trợ sửa CV", "Gợi ý sửa một phần CV theo yêu cầu của ứng viên."),
+        new Feature("CV_TEMPLATE_BINDINGS", "Gợi ý gắn trường mẫu CV", "Đề xuất trường CV cho các khung chữ PPTX."),
         new Feature("JOB_MATCH_RERANK", "Xếp hạng việc làm", "Đánh giá độ phù hợp của ứng viên với từng việc làm."),
         new Feature(
             "JOB_REQUIREMENT_EVIDENCE",
@@ -123,7 +124,8 @@ public final class AiFeatureCatalog {
             .contains(code)) {
             return 16384;
         }
-        return List.of("CV_AI_SUPPORT", "ASSESSMENT_GENERATE", "ROADMAP_GENERATE").contains(code) ? 8192 : 2048;
+        return List.of("CV_AI_SUPPORT", "CV_TEMPLATE_BINDINGS", "ASSESSMENT_GENERATE", "ROADMAP_GENERATE")
+            .contains(code) ? 8192 : 2048;
     }
 
     private static int minimumOutputTokens(

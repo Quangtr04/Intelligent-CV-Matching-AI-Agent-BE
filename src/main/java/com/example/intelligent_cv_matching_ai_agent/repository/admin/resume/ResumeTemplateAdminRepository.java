@@ -25,7 +25,11 @@ public class ResumeTemplateAdminRepository {
 
     public Map<String, Object> get(
         UUID id) {
-        return db.one("SELECT * FROM resume_templates WHERE id=?", id);
+        return db.one(
+            "SELECT t.*, EXISTS(SELECT 1 FROM resume_template_word_documents w WHERE w.template_id=t.id) AS has_word_document "
+                + "FROM resume_templates t WHERE t.id=?",
+            id
+        );
     }
 
     public Map<String, Object> lock(
@@ -37,7 +41,7 @@ public class ResumeTemplateAdminRepository {
         Map<String, Object> values) {
         return (UUID) db.scalar(
             ("INSERT INTO resume_templates(name,career_path,language,description,is_active,is_trial_enabled,"
-                + "html_content,allowed_tier_codes) VALUES(?,?,?,?,?,?,?,?) RETURNING id"),
+                + "html_content,css_content,placeholders,allowed_tier_codes) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id"),
             values.get("name"),
             values.get("career_path"),
             values.get("language"),
@@ -45,6 +49,8 @@ public class ResumeTemplateAdminRepository {
             values.get("is_active"),
             values.get("is_trial_enabled"),
             values.get("html_content"),
+            values.get("css_content"),
+            db.json(values.get("placeholders")),
             db.json(values.getOrDefault("allowed_tier_codes", List.of("FREE", "BASIC", "PRO")))
         );
     }
@@ -54,7 +60,8 @@ public class ResumeTemplateAdminRepository {
         Map<String, Object> values) {
         db.update(
             ("UPDATE resume_templates SET name=?,career_path=?,language=?,description=?,is_active=?,"
-                + "is_trial_enabled=?,html_content=?,allowed_tier_codes=?,updated_at=now() WHERE id=?"),
+                + "is_trial_enabled=?,html_content=?,css_content=?,placeholders=?,allowed_tier_codes=?,"
+                + "updated_at=now() WHERE id=?"),
             values.get("name"),
             values.get("career_path"),
             values.get("language"),
@@ -62,8 +69,21 @@ public class ResumeTemplateAdminRepository {
             values.get("is_active"),
             values.get("is_trial_enabled"),
             values.get("html_content"),
+            values.get("css_content"),
+            db.json(values.get("placeholders")),
             db.json(values.getOrDefault("allowed_tier_codes", List.of("FREE", "BASIC", "PRO"))),
             id
+        );
+    }
+
+    public void saveWordDocument(
+        UUID id,
+        byte[] bytes) {
+        db.update(
+            "INSERT INTO resume_template_word_documents(template_id,content) VALUES (?,?) "
+                + "ON CONFLICT (template_id) DO UPDATE SET content=excluded.content",
+            id,
+            bytes
         );
     }
 
@@ -71,6 +91,17 @@ public class ResumeTemplateAdminRepository {
         UUID id,
         boolean active) {
         db.update("UPDATE resume_templates SET is_active=?,updated_at=now() WHERE id=?", active, id);
+    }
+
+    public boolean deleteUnused(
+        UUID id) {
+        return db.update(
+            "DELETE FROM resume_templates WHERE id=? " + "AND NOT EXISTS (SELECT 1 FROM resumes WHERE template_id=?) "
+                + "AND NOT EXISTS (SELECT 1 FROM resume_generation_sessions WHERE template_id=?)",
+            id,
+            id,
+            id
+        ) == 1;
     }
 
     public void packages(

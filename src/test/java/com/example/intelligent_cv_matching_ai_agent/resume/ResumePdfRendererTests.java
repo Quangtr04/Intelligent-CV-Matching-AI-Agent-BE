@@ -27,6 +27,20 @@ class ResumePdfRendererTests {
 
     @Test
     @EnabledIfSystemProperty(named = "edunexus.pdf.smoke", matches = "true")
+    void realBrowserPrintsRenderedDynamicPlaceholders() throws Exception {
+        String template = "<h1>{{fullName}}</h1><ul>{{#each skills}}<li>{{this}}</li>{{/each}}</ul>";
+        var renderer = new ResumePdfRenderer("", 45, 1, false);
+        try (var document = Loader.loadPDF(renderer.render(sample(), template))) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("Nguyễn Minh Anh"));
+            assertTrue(text.contains("Spring Boot"));
+            assertTrue(text.contains("PostgreSQL"));
+            assertFalse(text.contains("{{"));
+        }
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "edunexus.pdf.smoke", matches = "true")
     void realBrowserPreservesVietnameseAndPaginatesReviewedContent() throws Exception {
         ResumePdfRenderer renderer = new ResumePdfRenderer("", 45, 1, false);
         byte[] bytes = renderer.render(sample(), "");

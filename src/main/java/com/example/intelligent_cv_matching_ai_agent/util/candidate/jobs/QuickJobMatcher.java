@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.util.candidate.jobs;
 
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeSkillMatcher;
 import java.text.Normalizer;
 import java.time.LocalDate;
@@ -11,7 +12,7 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 /** Compares factual skills and explicit experience requirements without calling a model. */
 public final class QuickJobMatcher {
 
-    public static final String VERSION = "quick-requirement-evidence-v3";
+    public static final String VERSION = "quick-requirement-evidence-v4";
 
     private static final Pattern ENTRY = Pattern.compile(
         ("\\b(?:fresher|intern(?:ship)?|entry[ -]level|final[ -]year|new "
@@ -60,6 +61,7 @@ public final class QuickJobMatcher {
         Map<String, Object> data = object(resume.get("structured_data"));
         StringBuilder facts = new StringBuilder(text(data.get("summary")));
         Set<String> skills = explicitSkills(array(data.get("skills")));
+        ResumeData.languageSkillNames(data).forEach(name -> skills.add(fold(name).trim()));
         for (String section : List.of("experience", "projects")) {
             for (Object raw : array(data.get(section))) {
                 Map<String, Object> row = object(raw);

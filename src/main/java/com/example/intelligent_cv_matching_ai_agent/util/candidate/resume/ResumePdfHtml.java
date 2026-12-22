@@ -1,6 +1,8 @@
 package com.example.intelligent_cv_matching_ai_agent.util.candidate.resume;
 
 import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumeTemplateHtml;
+import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumePlaceholders;
+import com.example.intelligent_cv_matching_ai_agent.dto.response.shared.resume.ResumeTemplatePreviewResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +20,78 @@ public final class ResumePdfHtml {
     private ResumePdfHtml() {
     }
 
+    public static ResumeTemplatePreviewResponse preview(
+        Map<String, Object> resume,
+        String html,
+        String css) {
+        if (html.isBlank())
+            return new ResumeTemplatePreviewResponse(render(resume, ""), List.of());
+        var template = ResumePlaceholders.compile(html);
+        String combined = ResumeTemplateHtml.withCss(template.html(), css);
+        String rendered = ResumePlaceholders.dynamic(combined)
+            ? ResumePlaceholders.render(
+                new ResumePlaceholders.Template(combined, template.placeholders()),
+                object(resume.get("structured_data"))
+            )
+            : combined;
+        return new ResumeTemplatePreviewResponse(renderDocument(resume, rendered), template.placeholders());
+    }
+
+    public static ResumeTemplatePreviewResponse samplePreview(
+        String html,
+        String css,
+        String language) {
+        return preview(
+            Map.of(
+                "title",
+                "CV preview",
+                "language",
+                language == null ? "vi" : language,
+                "structured_data",
+                sampleData()
+            ),
+            html,
+            css
+        );
+    }
+
+    private static Map<String, Object> sampleData() {
+        return Map.ofEntries(
+            Map.entry("full_name", "Nguyễn Minh Anh"),
+            Map.entry("email", "minh.anh@example.com"),
+            Map.entry("phone", "090 000 0000"),
+            Map.entry("location", "Hà Nội"),
+            Map.entry("position", "Software Engineer"),
+            Map.entry("summary", "Software engineer building reliable web applications."),
+            Map.entry("skills", List.of(Map.of("name", "Java"), Map.of("name", "PostgreSQL"))),
+            Map.entry(
+                "experience",
+                List.of(
+                    Map.of(
+                        "job_title",
+                        "Software Engineer",
+                        "company_name",
+                        "Example Studio",
+                        "description",
+                        "Developed and maintained internal APIs.",
+                        "start_date",
+                        "2023-01-01"
+                    )
+                )
+            ),
+            Map.entry("education", List.of(Map.of("school_name", "Example University", "degree", "BSc"))),
+            Map.entry(
+                "projects",
+                List.of(Map.of("project_name", "Job Board", "description", "Built a job search page."))
+            ),
+            Map.entry("certifications", List.of(Map.of("name", "Cloud Fundamentals", "issuer", "Example Academy"))),
+            Map.entry(
+                "frontend_fields",
+                Map.of("dob", "2000-01-01", "languages", List.of(Map.of("name", "English", "level", "B2")))
+            )
+        );
+    }
+
     /** Hash only rendered inputs; row IDs, primary flags and unused editor metadata do not change the PDF. */
     public static String inputHash(
         ObjectMapper mapper,
@@ -29,17 +103,55 @@ public final class ResumePdfHtml {
     public static String render(
         Map<String, Object> resume,
         String template) {
-        Map<String, Object> data = object(resume.get("structured_data"));
-        boolean english = "en".equals(resume.get("language"));
-        Document document = Jsoup.parse(
-            template == null || template.isBlank() ? defaultTemplate(english) : ResumeTemplateHtml.normalize(template)
-        );
+        String html;
+        if (template == null || template.isBlank()) {
+            html = defaultTemplate("en".equals(resume.get("language")));
+        } else if (ResumePlaceholders.dynamic(template)) {
+            html =
+                ResumePlaceholders.render(ResumePlaceholders.compile(template), object(resume.get("structured_data")));
+        } else {
+            html = ResumeTemplateHtml.normalize(template);
+        }
+        return renderDocument(resume, html);
+    }
+
+    private static String renderDocument(
+        Map<String, Object> resume,
+        String html) {
+        Document document = Jsoup.parse(html);
+        if (document.selectFirst(".pdf-document .pdf-page") != null) {
+            // PDF text has absolute coordinates and the artwork can contain source CV content.
+            // Use the normal flowing CV layout for candidate data instead of drawing over that source.
+            document = Jsoup.parse(defaultTemplate("en".equals(resume.get("language"))));
+        }
         document.outputSettings().charset(java.nio.charset.StandardCharsets.UTF_8);
         document.select("meta[http-equiv]").remove();
         document.head().prependElement("meta").attr("charset", "utf-8");
         document.head().prependElement("meta").attr("http-equiv", "Content-Security-Policy")
             .attr("content", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'");
         document.title(text(resume, "title"));
+        if (document.selectFirst("[data-cv-field], [data-cv-section]") != null)
+            bindLegacySlots(document, resume);
+        document.head().appendElement("style").text("""
+            @page { size: A4; margin: 12mm; }
+            @media print { html, body { width: auto !important; min-height: 0 !important; }
+              * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              [data-cv-section] { height: auto !important; overflow: visible !important; }
+              h1, h2, h3, h4 { break-after: avoid; } }
+            .cv-entry-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+            .cv-entry { margin: 0 0 12px; break-inside: avoid; }
+            .cv-entry-title { font-weight: 700; }
+            .cv-entry-period { font-size: .9em; color: #475569; }
+            .cv-entry-items { padding-left: 18px; }
+            """);
+        return "<!DOCTYPE html>\n" + document.outerHtml();
+    }
+
+    private static void bindLegacySlots(
+        Document document,
+        Map<String, Object> resume) {
+        Map<String, Object> data = object(resume.get("structured_data"));
+        boolean english = "en".equals(resume.get("language"));
         setField(document, "fullName", text(data, "full_name"));
         setField(document, "headline", text(data, "position"));
         Map<String, Object> presentation = object(data.get("frontend_fields"));
@@ -141,19 +253,6 @@ public final class ResumePdfHtml {
                 }
             }
         }
-        document.head().appendElement("style").text("""
-            @page { size: A4; margin: 12mm; }
-            @media print { html, body { width: auto !important; min-height: 0 !important; }
-              * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              [data-cv-section] { height: auto !important; overflow: visible !important; }
-              h1, h2, h3, h4 { break-after: avoid; } }
-            .cv-entry-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-            .cv-entry { margin: 0 0 12px; break-inside: avoid; }
-            .cv-entry-title { font-weight: 700; }
-            .cv-entry-period { font-size: .9em; color: #475569; }
-            .cv-entry-items { padding-left: 18px; }
-            """);
-        return "<!DOCTYPE html>\n" + document.outerHtml();
     }
 
     private static void setPhoto(

@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -52,6 +54,14 @@ public class ResumeTemplate {
     @JsonProperty("html_content")
     @Column(name = "html_content", nullable = false, columnDefinition = "text")
     private String htmlContent;
+
+    @JsonProperty("css_content")
+    @Column(name = "css_content", columnDefinition = "text")
+    private String cssContent;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "placeholders", columnDefinition = "jsonb")
+    private List<Map<String, Object>> placeholders;
 
     @JsonProperty("language")
     @Column(name = "language", nullable = true, length = 20)

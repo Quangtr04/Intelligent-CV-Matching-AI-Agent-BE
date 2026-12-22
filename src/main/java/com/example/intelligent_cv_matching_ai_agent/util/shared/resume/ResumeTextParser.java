@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.object;
 
 /**
  * Conservative extraction from already decoded text. No model calls, inferred qualifications or generated prose.
@@ -150,6 +151,23 @@ public final class ResumeTextParser {
             }
         }
         result.put("skills", skills.stream().limit(100).map(name -> Map.of("name", name)).toList());
+        List<Map<String, String>> languages = new ArrayList<>();
+        for (String line : sections.getOrDefault(Section.LANGUAGES, List.of())) {
+            for (String entry : stripBullet(line).split(";")) {
+                String[] parts =
+                    entry.strip().replaceFirst("\\s+\\(([^()]*)\\)$", " — $1").split("\\s*[:：]\\s*|\\s+[-–—]\\s+", 2);
+                String name = parts[0].strip();
+                if (name.isBlank() || name.length() > 150 || languages.size() >= 100)
+                    continue;
+                String level = parts.length == 2 ? parts[1].strip() : "";
+                languages.add(Map.of("id", "language-" + languages.size(), "name", name, "level", level));
+            }
+        }
+        if (!languages.isEmpty()) {
+            Map<String, Object> frontend = new LinkedHashMap<>(object(result.get("frontend_fields")));
+            frontend.put("languages", languages);
+            result.put("frontend_fields", frontend);
+        }
         return result;
     }
 
@@ -758,12 +776,10 @@ public final class ResumeTextParser {
             "nang luc",
             "cong nghe"
         );
+        addHeadings(result, Section.LANGUAGES, "languages", "language", "foreign languages", "ngoai ngu", "ngon ngu");
         addHeadings(
             result,
             Section.IGNORE,
-            "languages",
-            "language",
-            "foreign languages",
             "interests",
             "hobbies",
             "awards",
@@ -776,8 +792,6 @@ public final class ResumeTextParser {
             "strengths",
             "soft skills",
             "so thich",
-            "ngoai ngu",
-            "ngon ngu",
             "giai thuong",
             "thanh tich",
             "an pham",
@@ -862,7 +876,8 @@ public final class ResumeTextParser {
     private enum Section {
 
         HEADER(""), SUMMARY("summary"), EXPERIENCE("experience"), EDUCATION("education"), PROJECTS(
-            "projects"), CERTIFICATIONS("certifications"), SKILLS("skills"), IGNORE(""), REFERENCES("");
+            "projects"), CERTIFICATIONS(
+                "certifications"), SKILLS("skills"), LANGUAGES("languages"), IGNORE(""), REFERENCES("");
 
         private final String key;
 

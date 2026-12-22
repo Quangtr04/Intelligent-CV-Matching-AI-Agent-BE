@@ -3,6 +3,7 @@ package com.example.intelligent_cv_matching_ai_agent.util.shared.ai;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeProfileAlignment;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeWritingQuality;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTemplateBindings;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -71,6 +72,8 @@ public final class AiResponseData {
             case "APPLICATION_EMAIL" -> "{subject:string,email:string,cover_letter:string}";
             case "CAREER_CHAT" -> "{answer:string}";
             case "CV_AI_SUPPORT" -> "{answer:string,suggestions:[{original_content,suggested_content,explanation}]}";
+            case "CV_TEMPLATE_BINDINGS" ->
+                "{suggestions:[{slide:integer,paragraph:integer,fragment:string,field:string}]}";
             case "SALARY_ESTIMATE" -> "{estimated_min:number,estimated_max:number,currency:string,reasoning:string}";
             default -> throw ApiException.badRequest("Unsupported AI feature");
         };
@@ -98,6 +101,8 @@ public final class AiResponseData {
         return switch (feature) {
             case "CV_ANALYZE" -> CvWritingResponseSchema.schema(input);
             case "CV_AI_SUPPORT" -> CvSupportResponseSchema.schema(input);
+            case "CV_TEMPLATE_BINDINGS" -> ResumeTemplateBindings
+                .responseSchema(ResumeTemplateBindings.suggestionLimit(input.get("max_suggestions")));
             case "CV_PROFILE_ALIGNMENT" -> CvProfileAlignmentResponseSchema.schema(input);
             case "ASSESSMENT_GENERATE", "ROADMAP_GENERATE" -> LearningResponseSchema.schema(feature, input);
             case "JOB_MATCH_RERANK" -> JobMatchResponseSchema.schema(input);
@@ -143,6 +148,7 @@ public final class AiResponseData {
                 array(result, "suggestions");
             }
             case "CV_AI_SUPPORT" -> CvSupportResponseSchema.validate(result);
+            case "CV_TEMPLATE_BINDINGS" -> array(result, "suggestions");
             case "CV_PROFILE_ALIGNMENT" -> ResumeProfileAlignment.validateModelResponse(result);
             case "JOB_MATCH_RERANK", "JOB_REQUIREMENT_EVIDENCE", "JD_SKILL_PROFICIENCY" -> array(result, "results");
             case "JOB_ATS" -> {

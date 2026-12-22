@@ -164,6 +164,20 @@ class AdminAiManagementTests {
     }
 
     @Test
+    void savesTheTemplateSuggestionLimitWithThePromptVersion() {
+        UUID created = UUID.randomUUID();
+        when(db.getNextAiPromptVersion("CV_TEMPLATE_BINDINGS")).thenReturn(4);
+        when(db.insertAiPromptTemplates(anyMap())).thenReturn(created);
+        when(db.getAiPromptTemplatesById(created)).thenReturn(Map.of("max_suggestions", 45));
+
+        var saved = service.prompt(new AiPromptRequest("CV_TEMPLATE_BINDINGS", "Prompt", "Instructions", "Output", 45));
+
+        assertEquals(45, saved.get("max_suggestions"));
+        verify(db)
+            .insertAiPromptTemplates(argThat(fields -> Integer.valueOf(45).equals(fields.get("max_suggestions"))));
+    }
+
+    @Test
     void supportedPromptKeepsVersioningAndAuditWhileUsingTheRegisteredFeatureCode() {
         UUID created = UUID.randomUUID();
         Map<String, Object> after = Map.of("id", created, "version", 3, "is_active", true);

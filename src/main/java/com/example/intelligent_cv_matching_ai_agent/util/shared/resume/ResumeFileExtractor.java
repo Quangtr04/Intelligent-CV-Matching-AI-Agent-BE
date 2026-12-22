@@ -61,10 +61,11 @@ public class ResumeFileExtractor {
         String mime = switch (extension) {
             case "pdf" -> "application/pdf";
             case "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            case "pptx" -> ResumePowerPoint.MIME;
             case "txt" -> "text/plain";
             case "png" -> "image/png";
             case "jpg", "jpeg" -> "image/jpeg";
-            default -> throw ApiException.badRequest("Supported CV formats: PDF, DOCX, TXT, PNG, JPEG");
+            default -> throw ApiException.badRequest("Supported CV formats: PDF, DOCX, PPTX, TXT, PNG, JPEG");
         };
         String declared =
             Objects.requireNonNullElse(file.getContentType(), "application/octet-stream").split(";")[0].trim();
@@ -108,13 +109,20 @@ public class ResumeFileExtractor {
                     }
                 }
                 case "docx" -> {
-                    if (!starts(bytes, new byte[]{'P', 'K', 3, 4}) || !hasWordDocument(bytes))
+                    if (!starts(bytes, new byte[]{'P', 'K', 3, 4})
+                        || !ResumeWordDocument.MIME.equals(documentMime(bytes)))
                         throw ApiException.badRequest("Invalid DOCX signature or document structure");
 
                     try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes));
                         XWPFWordExtractor extractor = new XWPFWordExtractor(doc)) {
                         text = extractor.getText();
                     }
+                }
+                case "pptx" -> {
+                    if (!ResumePowerPoint.MIME.equals(documentMime(bytes))) {
+                        throw ApiException.badRequest("Invalid PowerPoint document structure");
+                    }
+                    text = ResumePowerPoint.text(bytes);
                 }
                 case "txt" -> {
                     for (byte b : bytes)
@@ -182,33 +190,39 @@ public class ResumeFileExtractor {
         return true;
     }
 
-    private boolean hasWordDocument(
+    public static String documentMime(
         byte[] bytes)
         throws IOException {
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry entry;
             int entries = 0;
             long expanded = 0;
-            boolean document = false;
+            boolean word = false;
+            boolean powerpoint = false;
             byte[] buffer = new byte[8192];
 
             while ((entry = zip.getNextEntry()) != null) {
                 if (++entries > 2000)
-                    throw ApiException.badRequest("DOCX has too many archive entries");
+                    throw ApiException.badRequest("Office document has too many archive entries");
 
                 if (entry.getName().equals("word/document.xml"))
-                    document = true;
+                    word = true;
+                if (entry.getName().equals("ppt/presentation.xml"))
+                    powerpoint = true;
 
                 int n;
 
                 while ((n = zip.read(buffer)) != -1) {
                     expanded += n;
                     if (expanded > 50 * 1024 * 1024)
-                        throw ApiException.badRequest("DOCX expanded content is too large");
+                        throw ApiException.badRequest("Office document expanded content is too large");
                 }
             }
 
-            return document;
+            if (word == powerpoint) {
+                throw ApiException.badRequest("Expected a DOCX or PPTX document");
+            }
+            return word ? ResumeWordDocument.MIME : ResumePowerPoint.MIME;
         }
     }
 }

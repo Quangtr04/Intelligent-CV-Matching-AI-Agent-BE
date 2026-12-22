@@ -197,7 +197,8 @@ class ResumePdfFlowTests {
         assertEquals(filename, ContentDisposition.parse(disposition).getFilename());
         assertEquals("attachment", ContentDisposition.parse(disposition).getType());
         verify(pdf).download(id);
-        verifyNoInteractions(resumes);
+        verify(resumes).requireSavedTemplateAccess(id);
+        verifyNoMoreInteractions(resumes);
     }
 
     @Test
@@ -225,6 +226,16 @@ class ResumePdfFlowTests {
             .andExpect(jsonPath("$.detail").value("PDF cannot be downloaded"));
 
         verify(pdf).download(id);
-        verifyNoInteractions(resumes);
+        verify(resumes).requireSavedTemplateAccess(id);
+        verifyNoMoreInteractions(resumes);
+    }
+
+    @Test
+    void expiredTemplateAccessStopsPdfDownloadBeforeRendering() throws Exception {
+        doThrow(ApiException.forbidden("This CV template requires an active subscription: PRO")).when(resumes)
+            .requireSavedTemplateAccess(id);
+
+        mvc.perform(get("/api/v1/resumes/{id}/download", id)).andExpect(status().isForbidden());
+        verifyNoInteractions(pdf);
     }
 }

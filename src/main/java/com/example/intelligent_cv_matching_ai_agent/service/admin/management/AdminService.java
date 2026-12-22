@@ -472,12 +472,15 @@ public class AdminService {
         String featureCode = AiFeatureCatalog.requireSupported(body.featureCode());
         db.lockAiPromptFeatureCode(featureCode);
         int version = db.getNextAiPromptVersion(featureCode);
+        Integer maxSuggestions = "CV_TEMPLATE_BINDINGS".equals(featureCode)
+            ? (body.maxSuggestions() != null ? body.maxSuggestions() : db.activePromptSuggestionLimit(featureCode))
+            : null;
 
         db.updateAiPromptTemplatesByFeatureCode(featureCode);
 
         OffsetDateTime now = OffsetDateTime.now();
 
-        UUID id = db.insertAiPromptTemplates(
+        var fields = new LinkedHashMap<String, Object>(
             Map.of(
                 "feature_code",
                 featureCode,
@@ -499,6 +502,10 @@ public class AdminService {
                 now
             )
         );
+        if (maxSuggestions != null) {
+            fields.put("max_suggestions", maxSuggestions);
+        }
+        UUID id = db.insertAiPromptTemplates(fields);
 
         Map<String, Object> after = db.getAiPromptTemplatesById(id);
 
@@ -526,6 +533,7 @@ public class AdminService {
         fields.put("name", oldPrompt.get("name"));
         fields.put("system_prompt", oldPrompt.get("system_prompt"));
         fields.put("user_prompt_template", oldPrompt.get("user_prompt_template"));
+        fields.put("max_suggestions", oldPrompt.get("max_suggestions"));
         fields.put("version", newVersion);
         fields.put("is_active", true);
         fields.put("updated_by_user_id", user.id());

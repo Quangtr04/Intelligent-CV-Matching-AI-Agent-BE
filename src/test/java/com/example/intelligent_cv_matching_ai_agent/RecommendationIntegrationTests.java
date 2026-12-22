@@ -158,7 +158,7 @@ class RecommendationIntegrationTests {
         assertEquals(2, array(response.get("results")).size());
         var row = array(response.get("results")).stream().map(value -> object(value))
             .filter(result -> nearest.toString().equals(result.get("market_job_id"))).findFirst().orElseThrow();
-        assertEquals(1.0, number(row.get("final_score"), 0), 0.00001);
+        assertEquals(0.45, number(row.get("final_score"), 0), 0.00001);
         assertEquals(List.of("Java"), array(row.get("strengths_json")));
         assertEquals(List.of("React"), array(row.get("skill_gaps_json")));
         assertNull(row.get("llm_rerank_score"));

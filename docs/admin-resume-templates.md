@@ -1,13 +1,16 @@
 # Admin quản lý mẫu CV
 
+Từ V56, admin có thể nhập CSS riêng, chèn placeholder từ thư viện và xem trước HTML do backend dựng. Xem [API và cú pháp mẫu CV động](dynamic-resume-templates.md).
+
 Admin quản lý danh mục mẫu tại `/api/v1/admin/resume-templates`: thêm, sửa HTML/CSS và metadata, bật/tắt mẫu. Trang quản trị frontend dùng route `/admin/resume-templates`. Các API cần access token do backend cấp cho tài khoản **ADMIN**; token hoặc tài khoản demo trên giao diện không thay thế quyền này.
 
 Các request/response và assertion Postman bên dưới là **EXPECTED / CHƯA CHẠY TRÊN POSTMAN**. Kiểm thử tự động đã được thực hiện ngày **22/10/2026**, với phạm vi và bằng chứng ở cuối tài liệu; không đồng nhất kết quả đó với thao tác thủ công trên Postman hoặc giao diện quản trị.
 
 ## Phạm vi và dữ liệu đang lưu
 
-Từ **V19**, nội dung trình bày của template chỉ lưu dưới dạng HTML/CSS trong `resume_templates.html_content`,
-nhận qua field request `htmlContent` bắt buộc. Metadata như ID, tên, ngôn ngữ, mô tả và quyền sử dụng vẫn được lưu
+HTML của template lưu trong `resume_templates.html_content`, nhận qua field request `htmlContent` bắt buộc.
+V56 lưu CSS riêng trong `css_content` và metadata placeholder do backend sinh trong `placeholders`.
+Metadata như ID, tên, ngôn ngữ, mô tả và quyền sử dụng vẫn được lưu
 để quản lý thư viện. Không còn cột `layout_config` hoặc chế độ cấu hình layout JSON.
 
 Migration chuyển các mẫu cấu hình cũ thành HTML trước khi bỏ cột cấu hình, giữ nguyên ID mẫu và liên kết CV.

@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.service.candidate.resume;
 
+import com.example.intelligent_cv_matching_ai_agent.util.admin.resume.ResumePlaceholders;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.repository.candidate.resume.ResumeGenerationRepository;
 import com.example.intelligent_cv_matching_ai_agent.repository.candidate.resume.ResumeRepository;
@@ -185,6 +186,7 @@ public class ResumeGenerationService {
         if (!recommended(row, owner).containsKey(templateId.toString())) {
             throw ApiException.badRequest("Choose a recommended CV template");
         }
+        resumes.requireAllowedTemplate(templateId);
         sessions.selectTemplate(id, templateId);
         return view(id);
     }
@@ -299,6 +301,7 @@ public class ResumeGenerationService {
         if (template == null) {
             throw ApiException.conflict("Select an available CV template for this session");
         }
+        resumes.requireAllowedTemplate(uuid(template.get("id")));
         return template;
     }
 
@@ -319,18 +322,14 @@ public class ResumeGenerationService {
     private Map<String, Map<String, Object>> availableTemplates(
         UUID owner,
         String language) {
-        String tier =
-            resumeData.findEffectiveSubscriptionTierCode(owner).map(row -> text(row.get("tier_code"))).orElse("FREE");
         Map<String, Map<String, Object>> available = new LinkedHashMap<>();
-        for (var template : resumes.templates()) {
+        for (var template : resumes.templatesWithAccess(owner)) {
             String lang = text(template.get("language"));
-            var html = Jsoup.parse(text(template.get("html_content")));
-            Object allowed = template.get("allowed_tier_codes");
+            String source = text(template.get("html_content"));
+            var html = Jsoup.parse(source);
             if ((lang.isBlank() || lang.equals(language))
-                && (!(allowed instanceof Collection<?> tiers) || tiers.isEmpty()
-                    || tiers.stream().anyMatch(item -> tier.equalsIgnoreCase(text(item))))
-                && !html.select("[data-cv-field=fullName]").isEmpty()
-                && !html.select("[data-cv-field=contact]").isEmpty() && !sections(template).isEmpty()) {
+                && (ResumePlaceholders.dynamic(source) || !html.select("[data-cv-field=fullName]").isEmpty()
+                    && !html.select("[data-cv-field=contact]").isEmpty() && !sections(template).isEmpty())) {
                 available.put(text(template.get("id")), template);
             }
         }
@@ -358,6 +357,14 @@ public class ResumeGenerationService {
         Set<String> supported = new LinkedHashSet<>();
         Jsoup.parse(text(template.get("html_content"))).select("[data-cv-section]")
             .forEach(slot -> supported.add(slot.attr("data-cv-section")));
+        for (Object raw : array(template.get("placeholders"))) {
+            String key = text(object(raw).get("id"));
+            supported.add(switch (key) {
+                case "professionalSummary" -> "summary";
+                case "experiences" -> "experience";
+                default -> key;
+            });
+        }
         supported.retainAll(Set.of("summary", "experience", "education", "skills", "projects", "certifications"));
         return supported;
     }
