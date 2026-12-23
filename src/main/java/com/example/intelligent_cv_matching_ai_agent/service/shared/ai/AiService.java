@@ -483,6 +483,19 @@ public class AiService {
                     + "label followed by a colon and a sample value, use custom:<exact label> and bind only the value. "
                     + "Example: Thesis: Efficient routing becomes field custom:Thesis, fragment Efficient routing. "
                     + "Return only the JSON data matching the response schema.";
+                if ("docx".equals(input.get("document_format"))) {
+                    system += """
+
+                        This document is Word. Each row is a Word paragraph, with slide always zero.
+                        Inspect every section. Propose a binding for each supported sample value, including both dates
+                        of each date range and every separate role, company, school, degree, major and location.
+                        Copy the complete value, including all words, digits and location suffixes such as ", WA".
+                        Keep labels, bullets, separators, tabs, and existing {{fields}} outside the replacement.
+                        Read tabs and U+FFFC as layout boundaries. Suggest a named custom field when a clear label
+                        has a value and no standard field matches, following the rule above.
+                        Use unique entry indices by section and reuse the index for fields from the same entry.
+                        """;
+                }
             }
 
             Map<String, Object> payload = new LinkedHashMap<>(input);

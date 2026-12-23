@@ -48,8 +48,10 @@ public class GuestTrialService {
         UUID templateId = request.templateId();
         Map<String, Object> template = db.getResumeTemplatesById(templateId);
         boolean personal = request.demoResumeId() == null;
-        String language =
-            ResumeInput.language(request.language() == null ? template.get("language") : request.language());
+        Object templateLanguage = template.get("language");
+        String language = ResumeInput.language(
+            request.language() != null ? request.language() : "both".equals(templateLanguage) ? "vi" : templateLanguage
+        );
         String raw = request.rawContent() == null ? "" : ResumeData.text(request.rawContent(), "raw_content", 200_000);
         Map<String, Object> facts = personal ? ResumeData.normalize(request.structuredData()) : null;
         if (personal && raw.isBlank() && facts.values().stream().noneMatch(this::hasContent)) {

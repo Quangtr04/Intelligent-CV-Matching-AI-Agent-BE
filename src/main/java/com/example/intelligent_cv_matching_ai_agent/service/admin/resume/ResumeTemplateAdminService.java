@@ -200,8 +200,8 @@ public class ResumeTemplateAdminService {
         if (request == null || request.active() == null || request.trialEnabled() == null) {
             throw ApiException.badRequest("active and trialEnabled must be booleans");
         }
-        if (!Set.of("vi", "en").contains(request.language() == null ? "" : request.language())) {
-            throw ApiException.badRequest("language must be vi or en");
+        if (!Set.of("vi", "en", "both").contains(request.language() == null ? "" : request.language())) {
+            throw ApiException.badRequest("Template language must be vi, en or both");
         }
         var template = ResumePlaceholders.compile(request.htmlContent());
         String css = ResumeTemplateHtml.normalizeCss(request.cssContent());

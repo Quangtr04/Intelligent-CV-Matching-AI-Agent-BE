@@ -137,12 +137,14 @@ public class ResumeService {
     }
 
     public ResumeTemplatePreviewResponse samplePreview(
-        UUID id) {
+        UUID id,
+        String language) {
         var template = activeTemplate(id);
+        String templateLanguage = text(template.get("language"));
         return ResumePdfHtml.samplePreview(
             text(template.get("html_content")),
             text(template.get("css_content")),
-            text(template.get("language"))
+            "both".equals(templateLanguage) ? ResumeInput.language(language) : templateLanguage
         );
     }
 
@@ -757,6 +759,11 @@ public class ResumeService {
     void requireAllowedTemplate(
         UUID templateId) {
         requireAllowedTemplate(db.getResumeTemplatesById(templateId));
+    }
+
+    void requireTemplatePreviewAccess(
+        UUID templateId) {
+        requireAllowedTemplate(activeTemplate(templateId));
     }
 
     private void requireAllowedTemplate(

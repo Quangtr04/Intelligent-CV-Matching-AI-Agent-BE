@@ -206,6 +206,28 @@ public final class QuickJobMatcher {
         return minimum;
     }
 
+    public static Map<String, Object> experienceComparison(
+        Double candidateYears,
+        String description) {
+        String requirements = fold(description);
+        var benefits = BENEFITS.matcher(requirements);
+        if (benefits.find()) {
+            requirements = requirements.substring(0, benefits.start());
+        }
+        Double minimum = requiredYears(requirements);
+        if (minimum == null && Pattern.compile(
+            "\\b(?:no (?:prior |work )?experience (?:is )?(?:required|necessary)|khong (?:yeu cau|can) kinh nghiem)\\b"
+        ).matcher(requirements).find()) {
+            minimum = 0.0;
+        }
+        String status = minimum == null
+            ? "NOT_SPECIFIED"
+            : minimum == 0
+                ? "MATCHED"
+                : candidateYears == null ? "UNVERIFIED" : candidateYears >= minimum ? "MATCHED" : "INSUFFICIENT";
+        return fields("status", status, "candidate_years", candidateYears, "required_years", minimum);
+    }
+
     private static Double employmentYears(
         List<?> experiences) {
         List<LocalDate[]> periods = new ArrayList<>();

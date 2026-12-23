@@ -66,8 +66,10 @@ public class ResumeController {
     @GetMapping("/templates/{id}/sample-preview")
     public ResumeTemplatePreviewResponse samplePreview(
         @PathVariable
-        UUID id) {
-        return service.samplePreview(id);
+        UUID id,
+        @RequestParam(required = false)
+        String language) {
+        return service.samplePreview(id, language);
     }
 
     @GetMapping("/{id}/preview")

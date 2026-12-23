@@ -13,6 +13,7 @@ import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.Resume
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeWordDocument;
 import java.util.Map;
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -66,15 +67,144 @@ public class ResumeWordDocumentService {
         return documents.template(id).orElseThrow(() -> ApiException.notFound("Word template not found"));
     }
 
+    @Transactional(readOnly = true)
+    public byte[] sampleTemplate(
+        UUID template,
+        String requestedLanguage,
+        boolean staffPreview) {
+        if (staffPreview) {
+            current.requireStaffOrOperationsRole();
+        } else if (current.hasStaffOrOperationsRole()) {
+            resumes.activeTemplate(template);
+        } else {
+            current.requireRole("CANDIDATE");
+            resumes.requireTemplatePreviewAccess(template);
+        }
+        String language = ResumeInput.language(requestedLanguage);
+        byte[] source =
+            documents.template(template).orElseThrow(() -> ApiException.notFound("Word template not found"));
+        return fill(source, sampleData(language), template, language);
+    }
+
+    private static Map<String, Object> sampleData(
+        String language) {
+        boolean vi = "vi".equals(language);
+        return Map.ofEntries(
+            Map.entry("full_name", vi ? "Nguyễn Minh An" : "Alex Morgan"),
+            Map.entry("position", vi ? "Kỹ sư cơ khí" : "Mechanical Engineer"),
+            Map.entry("email", "alex@example.com"),
+            Map.entry("phone", vi ? "0912 345 678" : "(206) 555-0123"),
+            Map.entry("location", vi ? "TP. Hồ Chí Minh" : "Seattle, WA"),
+            Map.entry(
+                "summary",
+                vi
+                    ? "Kỹ sư có kinh nghiệm thiết kế và phát triển sản phẩm."
+                    : "Engineer with experience in product design and development."
+            ),
+            Map.entry(
+                "frontend_fields",
+                Map.of(
+                    "dob",
+                    "1998-08-15",
+                    "linkedin",
+                    "linkedin.com/in/alex-morgan",
+                    "github",
+                    "github.com/alex-morgan",
+                    "website",
+                    "alex.example.com"
+                )
+            ),
+            Map.entry(
+                "experience",
+                List.of(
+                    Map.of(
+                        "job_title",
+                        vi ? "Kỹ sư cơ khí cao cấp" : "Senior Mechanical Engineer",
+                        "company_name",
+                        "AeroTech",
+                        "location",
+                        vi ? "TP. Hồ Chí Minh" : "Seattle, WA",
+                        "display_start_date",
+                        "2023",
+                        "is_current",
+                        true,
+                        "highlights",
+                        List.of(
+                            vi ? "Thiết kế mô-đun cho dây chuyền sản xuất." : "Designed modular production equipment.",
+                            vi ? "Cải tiến quy trình kiểm thử thiết bị." : "Improved equipment testing procedures.",
+                            vi ? "Phối hợp với nhà cung cấp vật liệu." : "Worked with materials suppliers."
+                        )
+                    ),
+                    Map.of(
+                        "job_title",
+                        vi ? "Kỹ sư thiết kế" : "Design Engineer",
+                        "company_name",
+                        "GreenMotion",
+                        "location",
+                        vi ? "Đà Nẵng" : "Portland, OR",
+                        "display_start_date",
+                        "2020",
+                        "display_end_date",
+                        "2023",
+                        "highlights",
+                        List.of(
+                            vi ? "Xây dựng bản vẽ và mô hình 3D." : "Created technical drawings and 3D models.",
+                            vi ? "Tự động hóa bước tổng hợp dữ liệu." : "Automated the data collection process.",
+                            vi ? "Trình bày tiến độ phát triển sản phẩm." : "Presented product development progress."
+                        )
+                    ),
+                    Map.of(
+                        "job_title",
+                        vi ? "Thực tập kỹ thuật" : "Engineering Intern",
+                        "company_name",
+                        "Pacific Energy",
+                        "location",
+                        vi ? "TP. Hồ Chí Minh" : "Seattle, WA",
+                        "display_start_date",
+                        "2019",
+                        "display_end_date",
+                        "2020",
+                        "highlights",
+                        List.of(
+                            vi ? "Hỗ trợ thiết kế hệ thống cơ khí." : "Supported mechanical systems design.",
+                            vi ? "Chuẩn bị tài liệu kỹ thuật." : "Prepared technical documentation.",
+                            vi ? "Cập nhật mô hình CAD." : "Updated CAD models."
+                        )
+                    )
+                )
+            ),
+            Map.entry(
+                "education",
+                List.of(
+                    Map.of(
+                        "school_name",
+                        vi ? "Đại học Bách Khoa" : "University of Washington",
+                        "degree",
+                        vi ? "Kỹ sư" : "B.Eng.",
+                        "major",
+                        vi ? "Kỹ thuật cơ khí" : "Mechanical Engineering",
+                        "display_start_date",
+                        "2015",
+                        "display_end_date",
+                        "2019"
+                    )
+                )
+            ),
+            Map.entry("skills", List.of("AutoCAD", "MATLAB", "SolidWorks", "Prototyping", "FEA", "CFD", "Excel", "CAD"))
+        );
+    }
+
     public ResumePowerPoint.TemplateForm templateFields(
         UUID id) {
         current.requireRole("CANDIDATE");
-        resumes.requireAllowedTemplate(id);
+        resumes.requireTemplatePreviewAccess(id);
         var source = documents.template(id);
-        if (source.isEmpty() || !isPowerPoint(source.get())) {
+        if (source.isEmpty()) {
             return new ResumePowerPoint.TemplateForm("docx", List.of(), 0);
         }
-        return ResumePowerPoint.templateForm(source.get());
+        return isPowerPoint(source.get())
+            ? ResumePowerPoint.templateForm(source.get())
+            : new ResumePowerPoint.TemplateForm("docx", ResumeWordDocument.templateFields(source.get()), 0);
     }
 
     @Transactional(readOnly = true)
@@ -82,13 +212,14 @@ public class ResumeWordDocumentService {
         UUID template,
         ResumePreviewRequest request) {
         current.requireRole("CANDIDATE");
-        resumes.requireAllowedTemplate(template);
+        resumes.requireTemplatePreviewAccess(template);
         byte[] source =
             documents.template(template).orElseThrow(() -> ApiException.notFound("Word template not found"));
         return fill(
             source,
             ResumeData.normalize(request.structuredData() == null ? Map.of() : request.structuredData()),
-            template
+            template,
+            request.language()
         );
     }
 
@@ -125,7 +256,12 @@ public class ResumeWordDocumentService {
         if (template != null) {
             var source = documents.template(template);
             if (source.isPresent()) {
-                return fill(source.get(), object(resume.get("structured_data")), template);
+                return fill(
+                    source.get(),
+                    object(resume.get("structured_data")),
+                    template,
+                    text(resume.get("language"))
+                );
             }
         }
         if ("UPLOAD".equals(resume.get("source"))) {
@@ -239,12 +375,18 @@ public class ResumeWordDocumentService {
     private static byte[] fill(
         byte[] source,
         Map<String, Object> structured,
-        UUID template) {
+        UUID template,
+        String language) {
         var custom =
             object(object(object(structured.get("frontend_fields")).get("powerPointFields")).get(template.toString()));
-        return isPowerPoint(source)
-            ? ResumePowerPoint.fill(source, structured, custom)
-            : ResumeWordDocument.fill(source, structured);
+        if (isPowerPoint(source)) {
+            return ResumePowerPoint.fill(source, structured, custom);
+        }
+        var wordData = new LinkedHashMap<>(structured);
+        if (language != null && !language.isBlank()) {
+            wordData.put("language", language);
+        }
+        return ResumeWordDocument.fill(source, wordData, custom);
     }
 
     private static byte[] convertPdf(
