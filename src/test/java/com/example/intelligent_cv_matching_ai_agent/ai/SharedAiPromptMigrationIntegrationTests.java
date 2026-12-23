@@ -53,7 +53,7 @@ class SharedAiPromptMigrationIntegrationTests {
                 + "ORDER BY feature_code"
         );
 
-        assertEquals(14, active.size());
+        assertEquals(15, active.size());
         for (Map<String, Object> row : active) {
             String code = row.get("feature_code").toString();
             assertFalse(row.get("system_prompt").toString().isBlank(), code);

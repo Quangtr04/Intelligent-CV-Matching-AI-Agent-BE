@@ -21,7 +21,7 @@ Với `ASSESSMENT_GENERATE`, chỉnh số câu trong cấu hình model **ASSESSM
 
 ## Prompt dùng chung cho cả nhóm
 
-Prompt đang dùng của 14 tính năng nằm trong `src/main/resources/ai-prompts/active/<MÃ_TÍNH_NĂNG>/`:
+Prompt đang dùng của 15 tính năng nằm trong `src/main/resources/ai-prompts/active/<MÃ_TÍNH_NĂNG>/`:
 
 - `name.txt`: tên phiên bản hiển thị trong Admin.
 - `system.md`: nội dung ô **System prompt**.

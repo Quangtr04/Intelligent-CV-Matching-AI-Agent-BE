@@ -32,6 +32,7 @@ public class SharedAiPromptMigration implements JavaMigration {
 
     static final List<String> FEATURES = List.of(
         "APPLICATION_EMAIL",
+        "APPLICATION_REVIEW",
         "ASSESSMENT_GENERATE",
         "CAREER_CHAT",
         "CV_AI_SUPPORT",
