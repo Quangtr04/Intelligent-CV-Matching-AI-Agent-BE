@@ -1,0 +1,1 @@
+Return JSON matching response_schema: results, with exactly one entry per supplied requirement_id (requirement_id, status, reason, evidence). Cite only the chunk_id values supplied for that requirement, and copy each quote literally from that chunk's text. Return evidence: [] when there is no supporting evidence. Return valid JSON only.

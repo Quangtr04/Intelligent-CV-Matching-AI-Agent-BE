@@ -18,3 +18,17 @@ Các mẫu dưới đây chứa hướng dẫn nghiệp vụ trước đây đư
 Backend gửi nội dung CV, JD và các dữ liệu khác theo từng yêu cầu. Backend quản lý schema đầu ra, ngôn ngữ và việc kiểm tra kết quả.
 
 Với `ASSESSMENT_GENERATE`, chỉnh số câu trong cấu hình model **ASSESSMENT**. Nếu prompt đang hoạt động có ghi cứng số câu hoặc số câu từng phần, thay bằng hướng dẫn dùng số câu từ cấu hình.
+
+## Prompt dùng chung cho cả nhóm
+
+Prompt đang dùng của 14 tính năng nằm trong `src/main/resources/ai-prompts/active/<MÃ_TÍNH_NĂNG>/`:
+
+- `name.txt`: tên phiên bản hiển thị trong Admin.
+- `system.md`: nội dung ô **System prompt**.
+- `user.md`: nội dung ô **User prompt template**.
+
+Khi BE khởi động, migration `SharedAiPromptMigration` so prompt đang kích hoạt của từng tính năng với các tệp này. Nếu nội dung khác, BE thêm một phiên bản mới và kích hoạt nó. Các phiên bản cũ, kể cả prompt từng người tự sửa trong Admin, vẫn còn và khôi phục được. Nếu nội dung giống nhau thì không thêm gì.
+
+Muốn cả nhóm dùng prompt mới, sửa tệp `.md` tương ứng, commit và đẩy lên repo. Mỗi người chỉ cần pull về rồi khởi động lại BE. Prompt chỉ sửa trong Admin thì chỉ có trên máy người đó.
+
+Để thêm một tính năng mới vào danh sách này, tạo thư mục cùng ba tệp trên và thêm mã tính năng vào `SharedAiPromptMigration.FEATURES`.
