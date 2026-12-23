@@ -82,7 +82,7 @@ Sau khi chỉnh sửa bản nháp, dùng `PATCH /api/v1/resumes/{resumeId}`, sau
 
 ## Tệp triển khai và giới hạn
 
-- Backend mới: `ResumeGenerationController.java`, `ResumeGenerationService.java`, `ResumeGenerationRepository.java`, `ResumeGenerationData.java`, migration `V55` và hai prompt `CV_JD_ANALYSIS.txt`, `CV_JD_FACT_ORDER.txt`.
+- Backend mới: `ResumeGenerationController.java`, `ResumeGenerationService.java`, `ResumeGenerationRepository.java`, `ResumeGenerationData.java`, migration `V55` và hai prompt `CV_JD_ANALYSIS.md`, `CV_JD_FACT_ORDER.md`.
 - Backend cập nhật: `ResumeService.java`, `ResumeIdentity.java`, `AiService.java`, `AiFeatureCatalog.java`, `AiResponseData.java`.
 - Frontend: `AiResumeGenerationPage.tsx` mới. Các tệp cập nhật gồm `ResumeBuilderPage.tsx`, `ResumesPage.tsx`, `JobDetailsPage.tsx`, `candidateService.ts` và `router.tsx`.
 - Kho mẫu hiện không có cờ ATS hay cấp bậc riêng. Hệ thống kiểm tra các vùng HTML cần thiết và dùng ngành nghề, mô tả cùng các mục hỗ trợ để xếp hạng. Đây là kiểm tra cấu trúc mẫu.
