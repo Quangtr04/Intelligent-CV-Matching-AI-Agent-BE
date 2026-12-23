@@ -220,8 +220,11 @@ public final class QuickJobMatcher {
         ).matcher(requirements).find()) {
             minimum = 0.0;
         }
-        String status = minimum == null ? "NOT_SPECIFIED" : minimum == 0 ? "MATCHED"
-            : candidateYears == null ? "UNVERIFIED" : candidateYears >= minimum ? "MATCHED" : "INSUFFICIENT";
+        String status = minimum == null
+            ? "NOT_SPECIFIED"
+            : minimum == 0
+                ? "MATCHED"
+                : candidateYears == null ? "UNVERIFIED" : candidateYears >= minimum ? "MATCHED" : "INSUFFICIENT";
         return fields("status", status, "candidate_years", candidateYears, "required_years", minimum);
     }
 

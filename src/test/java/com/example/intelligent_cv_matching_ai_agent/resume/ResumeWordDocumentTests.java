@@ -103,8 +103,10 @@ class ResumeWordDocumentTests {
         byte[] source = bytes.toByteArray();
         ResumeWordDocument.validateTemplate(source);
         var data = Map.<String, Object>of(
-            "full_name", "Alex Morgan",
-            "education", List.of(Map.of("school_name", "River University", "start_date", "2015", "end_date", "2019"))
+            "full_name",
+            "Alex Morgan",
+            "education",
+            List.of(Map.of("school_name", "River University", "start_date", "2015", "end_date", "2019"))
         );
         try (var filled = new XWPFDocument(new ByteArrayInputStream(ResumeWordDocument.fill(source, data)))) {
             var cell = filled.getTables().getFirst().getRow(0).getCell(0);
@@ -144,36 +146,50 @@ class ResumeWordDocumentTests {
         ResumeWordDocument.validateTemplate(onlyGivenName);
         assertEquals(
             List.of("Liam"),
-            ResumeWordDocument.documentText(
-                ResumeWordDocument.fill(onlyGivenName, Map.of("full_name", "Liam", "language", "en"))
-            ).lines().toList()
+            ResumeWordDocument
+                .documentText(ResumeWordDocument.fill(onlyGivenName, Map.of("full_name", "Liam", "language", "en")))
+                .lines().toList()
         );
     }
 
     @Test
     void discoversAndFillsWordContentSlotsAndCustomFields() {
-        byte[] source = ResumeWordDocument.fromText(
-            "{{N}}\n{{x2R}}\n{{x2H1}}\n{{x2H2}}\n{{k1}}\nGiải thưởng: {{custom:Giải thưởng}}"
-        );
+        byte[] source = ResumeWordDocument
+            .fromText("{{N}}\n{{x2R}}\n{{x2H1}}\n{{x2H2}}\n{{k1}}\nGiải thưởng: {{custom:Giải thưởng}}");
         assertEquals(
-            List.of("fullName", "experience2Role", "experience2Highlight1", "experience2Highlight2", "skill1",
-                "custom:Giải thưởng"),
+            List.of(
+                "fullName",
+                "experience2Role",
+                "experience2Highlight1",
+                "experience2Highlight2",
+                "skill1",
+                "custom:Giải thưởng"
+            ),
             ResumeWordDocument.templateFields(source)
         );
         var data = Map.<String, Object>of(
-            "full_name", "Alex Morgan",
-            "experience", List.of(Map.of(), Map.of("job_title", "Engineer", "highlights", List.of("Built a prototype"))),
-            "skills", List.of(Map.of("name", "CAD"))
+            "full_name",
+            "Alex Morgan",
+            "experience",
+            List.of(Map.of(), Map.of("job_title", "Engineer", "highlights", List.of("Built a prototype"))),
+            "skills",
+            List.of(Map.of("name", "CAD"))
         );
-        var supplied = Map.<String, Object>of(
-            "experience2Highlight2", "Led a team", "custom:Giải thưởng", "Innovation award"
-        );
+        var supplied =
+            Map.<String, Object>of("experience2Highlight2", "Led a team", "custom:Giải thưởng", "Innovation award");
         String templateId = "d6674f6b-62f5-40c7-ba65-71823b95bff9";
         var frontend = Map.of("powerPointFields", Map.of(templateId, supplied));
         var normalized = ResumeData.normalize(Map.of("frontend_fields", frontend));
         assertEquals(frontend, normalized.get("frontend_fields"));
         assertEquals(
-            List.of("Alex Morgan", "Engineer", "Built a prototype", "Led a team", "CAD", "Giải thưởng: Innovation award"),
+            List.of(
+                "Alex Morgan",
+                "Engineer",
+                "Built a prototype",
+                "Led a team",
+                "CAD",
+                "Giải thưởng: Innovation award"
+            ),
             ResumeWordDocument.documentText(ResumeWordDocument.fill(source, data, supplied)).lines().toList()
         );
     }

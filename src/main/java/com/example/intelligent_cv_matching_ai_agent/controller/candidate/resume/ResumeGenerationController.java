@@ -78,8 +78,13 @@ public class ResumeGenerationController {
         @Valid
         @RequestBody
         PrepareRequest request) {
-        return service.prepare(request.jobId(), request.jdText(), request.language(), request.position(),
-            request.careerCategory());
+        return service.prepare(
+            request.jobId(),
+            request.jdText(),
+            request.language(),
+            request.position(),
+            request.careerCategory()
+        );
     }
 
     @GetMapping("/template-recommendations")

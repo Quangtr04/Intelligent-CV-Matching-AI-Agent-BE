@@ -14,7 +14,10 @@ class QuickJobMatcherTests {
         var insufficient = QuickJobMatcher.experienceComparison(2.0, "Yêu cầu từ 3–5 năm kinh nghiệm Java");
         assertEquals("INSUFFICIENT", insufficient.get("status"));
         assertEquals(3.0, insufficient.get("required_years"));
-        assertEquals("MATCHED", QuickJobMatcher.experienceComparison(3.0, "At least 3 years of experience").get("status"));
+        assertEquals(
+            "MATCHED",
+            QuickJobMatcher.experienceComparison(3.0, "At least 3 years of experience").get("status")
+        );
         assertEquals("UNVERIFIED", QuickJobMatcher.experienceComparison(null, "2 years of experience").get("status"));
         assertEquals("MATCHED", QuickJobMatcher.experienceComparison(null, "No experience required").get("status"));
         assertEquals("NOT_SPECIFIED", QuickJobMatcher.experienceComparison(2.0, "Java and Spring Boot").get("status"));

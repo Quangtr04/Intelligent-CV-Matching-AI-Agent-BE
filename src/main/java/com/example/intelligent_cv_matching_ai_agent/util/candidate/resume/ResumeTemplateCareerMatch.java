@@ -40,16 +40,24 @@ public final class ResumeTemplateCareerMatch {
     private static String canonical(
         String value) {
         String label = fold(value);
-        if (hasLabel(label, List.of("front end", "frontend", "giao dien"))) return "frontend";
-        if (hasLabel(label, List.of("back end", "backend"))) return "backend";
-        if (hasLabel(label, List.of("full stack", "fullstack"))) return "fullstack";
-        if (hasLabel(label, List.of("mobile", "android", "ios", "lap trinh di dong"))) return "mobile";
-        if (hasLabel(label, List.of("qa", "qc", "tester", "kiem thu phan mem"))) return "qa";
+        if (hasLabel(label, List.of("front end", "frontend", "giao dien")))
+            return "frontend";
+        if (hasLabel(label, List.of("back end", "backend")))
+            return "backend";
+        if (hasLabel(label, List.of("full stack", "fullstack")))
+            return "fullstack";
+        if (hasLabel(label, List.of("mobile", "android", "ios", "lap trinh di dong")))
+            return "mobile";
+        if (hasLabel(label, List.of("qa", "qc", "tester", "kiem thu phan mem")))
+            return "qa";
         if (hasLabel(label, List.of("software", "phan mem", "cntt", "cong nghe thong tin", "information technology"))
-            || "it".equals(label)) return "software";
+            || "it".equals(label))
+            return "software";
         if (hasLabel(label, List.of("mechanical", "civil engineering", "co khi", "ky thuat", "construction"))
-            || Set.of("engineer", "engineering").contains(label)) return "engineering";
-        if (hasLabel(label, List.of("accounting", "ke toan", "accountant"))) return "accounting";
+            || Set.of("engineer", "engineering").contains(label))
+            return "engineering";
+        if (hasLabel(label, List.of("accounting", "ke toan", "accountant")))
+            return "accounting";
         return label;
     }
 
@@ -67,7 +75,7 @@ public final class ResumeTemplateCareerMatch {
 
     private static String fold(
         String value) {
-        return Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
-            .toLowerCase(Locale.ROOT).replace('đ', 'd').replaceAll("[^a-z0-9]+", " ").strip();
+        return Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT)
+            .replace('đ', 'd').replaceAll("[^a-z0-9]+", " ").strip();
     }
 }

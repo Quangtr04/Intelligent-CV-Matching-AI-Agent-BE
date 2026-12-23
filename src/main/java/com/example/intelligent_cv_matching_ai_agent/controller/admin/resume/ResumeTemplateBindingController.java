@@ -48,9 +48,12 @@ public class ResumeTemplateBindingController {
             return List.of();
         }
         var input = Map.<String, Object>of(
-            "rows", rows,
-            "field_keys", ResumeTemplateBindings.fieldKeys(),
-            "document_format", word ? "docx" : "pptx"
+            "rows",
+            rows,
+            "field_keys",
+            ResumeTemplateBindings.fieldKeys(),
+            "document_format",
+            word ? "docx" : "pptx"
         );
         var result = ai.generate(ResumeTemplateBindings.FEATURE, input);
         int limit = ResumeTemplateBindings.suggestionLimit(result.get("_max_suggestions"));

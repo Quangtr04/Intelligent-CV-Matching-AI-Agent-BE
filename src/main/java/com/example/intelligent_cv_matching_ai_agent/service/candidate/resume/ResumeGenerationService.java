@@ -125,18 +125,22 @@ public class ResumeGenerationService {
         if (!analyze) {
             String requirements = text(job.get("parsed_requirements"));
             var experience = QuickJobMatcher.experienceComparison(
-                QuickJobMatcher.fromProfile(
-                    resumeData.findCandidateProfilesByUserId(owner).orElseGet(Map::of),
-                    List.of()
-                ).yearsExperience(),
+                QuickJobMatcher
+                    .fromProfile(resumeData.findCandidateProfilesByUserId(owner).orElseGet(Map::of), List.of())
+                    .yearsExperience(),
                 requirements.isBlank() ? jd : requirements
             );
             var analysis = fields(
-                "job_title", jobId == null ? text(position).strip() : text(job.get("job_title")),
-                "job_category", jobId == null ? text(careerCategory).strip() : text(job.get("role_category")),
-                "company", text(job.get("company_name")),
-                "template_ids", List.copyOf(templates.keySet()),
-                "experience_comparison", experience
+                "job_title",
+                jobId == null ? text(position).strip() : text(job.get("job_title")),
+                "job_category",
+                jobId == null ? text(careerCategory).strip() : text(job.get("role_category")),
+                "company",
+                text(job.get("company_name")),
+                "template_ids",
+                List.copyOf(templates.keySet()),
+                "experience_comparison",
+                experience
             );
             return createSession(owner, jobId, jd, lang, analysis, FlowSupport.hash("cv-prepare\n" + jd));
         }
@@ -227,7 +231,8 @@ public class ResumeGenerationService {
                 try {
                     category = text(jobs.job(uuid(row.get("job_id"))).get("role_category"));
                 } catch (ApiException error) {
-                    if (error.status() != 404) throw error;
+                    if (error.status() != 404)
+                        throw error;
                 }
             }
             row.put("templates", rankByCareer(templates, category, text(metadata.get("job_title"))));
@@ -245,7 +250,9 @@ public class ResumeGenerationService {
             throw ApiException.notFound("Job is no longer available");
         }
         return rankByCareer(
-            resumes.templatesWithAccess(owner), text(job.get("role_category")), text(job.get("job_title"))
+            resumes.templatesWithAccess(owner),
+            text(job.get("role_category")),
+            text(job.get("job_title"))
         );
     }
 
@@ -255,11 +262,17 @@ public class ResumeGenerationService {
         String title) {
         return templates.stream().map(template -> {
             var ranked = new LinkedHashMap<>(template);
-            ranked.put("career_match_score", ResumeTemplateCareerMatch.score(text(template.get("career_path")), category, title));
+            ranked.put(
+                "career_match_score",
+                ResumeTemplateCareerMatch.score(text(template.get("career_path")), category, title)
+            );
             return (Map<String, Object>) ranked;
-        }).sorted(java.util.Comparator.comparingInt(
-            (Map<String, Object> template) -> (int) template.get("career_match_score")
-        ).reversed()).toList();
+        }).sorted(
+            java.util.Comparator.comparingInt(
+                (
+                    Map<String, Object> template) -> (int) template.get("career_match_score")
+            ).reversed()
+        ).toList();
     }
 
     @Transactional
