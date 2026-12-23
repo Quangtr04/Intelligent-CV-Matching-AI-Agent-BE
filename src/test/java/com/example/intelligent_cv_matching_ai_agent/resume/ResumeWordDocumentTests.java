@@ -1,13 +1,22 @@
 package com.example.intelligent_cv_matching_ai_agent.resume;
 
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeWordDocument;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeFileExtractor;
 import com.example.intelligent_cv_matching_ai_agent.service.candidate.resume.ResumeWordDocumentService;
+import com.example.intelligent_cv_matching_ai_agent.service.candidate.resume.ResumeService;
+import com.example.intelligent_cv_matching_ai_agent.repository.candidate.resume.ResumeWordDocumentRepository;
+import com.example.intelligent_cv_matching_ai_agent.repository.candidate.resume.ResumeRepository;
+import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.resume.ResumePreviewRequest;
+import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
+import com.example.intelligent_cv_matching_ai_agent.service.shared.resume.ResumeFileStorage;
 import com.example.intelligent_cv_matching_ai_agent.security.shared.CurrentUser;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -16,10 +25,158 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.springframework.mock.web.MockMultipartFile;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResumeWordDocumentTests {
+
+    @Test
+    void candidateWordPreviewsCheckAccessWithoutLockingTheTemplate() {
+        UUID id = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        var templates = mock(ResumeRepository.class);
+        var documents = mock(ResumeWordDocumentRepository.class);
+        var current = mock(CurrentUser.class);
+        when(current.id()).thenReturn(owner);
+        when(templates.findResumeTemplateById(id))
+            .thenReturn(Optional.of(Map.of("is_active", true, "allowed_tier_codes", List.of("FREE"))));
+        when(documents.template(id)).thenReturn(Optional.of(ResumeWordDocument.fromText("{{fullName}}")));
+        var resumes = new ResumeService(templates, current, null, null, null, mock(ResumeFileStorage.class));
+        var word = new ResumeWordDocumentService(current, resumes, documents, null);
+        var request = new ResumePreviewRequest("en", Map.of("full_name", "Alex Morgan"));
+        assertEquals("Alex Morgan", ResumeWordDocument.documentText(word.preview(id, request)).strip());
+        assertEquals("Alex Morgan", ResumeWordDocument.documentText(word.sampleTemplate(id, "en", false)).strip());
+        assertEquals(List.of("fullName"), word.templateFields(id).fields());
+
+        when(templates.findResumeTemplateById(id))
+            .thenReturn(Optional.of(Map.of("is_active", true, "allowed_tier_codes", List.of("PRO"))));
+        assertEquals(403, assertThrows(ApiException.class, () -> word.preview(id, request)).status());
+        when(templates.findResumeTemplateById(id)).thenReturn(Optional.of(Map.of("is_active", false)));
+        assertEquals(404, assertThrows(ApiException.class, () -> word.sampleTemplate(id, "en", false)).status());
+        verify(templates, never()).getResumeTemplatesById(id);
+    }
+
+    @Test
+    void usesTheSavedDocumentForBothThumbnailAudiences() throws Exception {
+        UUID template = UUID.randomUUID();
+        var original = new ByteArrayOutputStream();
+        try (var document = new XWPFDocument()) {
+            var cell = document.createTable(1, 1).getRow(0).getCell(0);
+            cell.setWidth("2700");
+            cell.getParagraphs().getFirst().createRun().setText("{{N}} · {{x1R}}");
+            document.write(original);
+        }
+        var documents = mock(ResumeWordDocumentRepository.class);
+        when(documents.template(template)).thenReturn(Optional.of(original.toByteArray()));
+        var current = mock(CurrentUser.class);
+        var service = new ResumeWordDocumentService(current, mock(ResumeService.class), documents, null);
+        for (boolean staff : List.of(false, true)) {
+            byte[] preview = service.sampleTemplate(template, "en", staff);
+            try (var result = new XWPFDocument(new ByteArrayInputStream(preview))) {
+                var cell = result.getTables().getFirst().getRow(0).getCell(0);
+                assertEquals(2700, cell.getWidth());
+                assertEquals("Alex Morgan · Senior Mechanical Engineer", cell.getText());
+            }
+        }
+        verify(current).requireRole("CANDIDATE");
+        verify(current).requireStaffOrOperationsRole();
+    }
+
+    @Test
+    void fillsShortWordFieldsAndKeepsTheDateSeparator() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var document = new XWPFDocument()) {
+            var cell = document.createTable(1, 1).getRow(0).getCell(0);
+            cell.setWidth("2700");
+            var line = cell.getParagraphs().getFirst();
+            line.createRun().setText("{{N}}");
+            line.createRun().addTab();
+            var school = line.createRun();
+            school.setBold(true);
+            school.setText("{{u1S}}");
+            line.createRun().setText(" {{u1T}} – {{u1E}}");
+            document.write(bytes);
+        }
+        byte[] source = bytes.toByteArray();
+        ResumeWordDocument.validateTemplate(source);
+        var data = Map.<String, Object>of(
+            "full_name", "Alex Morgan",
+            "education", List.of(Map.of("school_name", "River University", "start_date", "2015", "end_date", "2019"))
+        );
+        try (var filled = new XWPFDocument(new ByteArrayInputStream(ResumeWordDocument.fill(source, data)))) {
+            var cell = filled.getTables().getFirst().getRow(0).getCell(0);
+            assertEquals(2700, cell.getWidth());
+            var line = cell.getParagraphs().getFirst();
+            assertEquals("Alex Morgan\tRiver University 2015 – 2019", line.getText());
+            assertTrue(line.getRuns().get(2).isBold());
+        }
+    }
+
+    @Test
+    void fillsTheNameAcrossTwoOriginalWordParagraphs() {
+        byte[] source = ResumeWordDocument.fromText("{{Na}}\n{{Nb}}");
+        ResumeWordDocument.validateTemplate(source);
+        var filled = ResumeWordDocument.fill(source, Map.of("full_name", "Alex Lee Morgan"));
+        assertEquals(List.of("Alex Lee", "Morgan"), ResumeWordDocument.documentText(filled).lines().toList());
+    }
+
+    @Test
+    void fillsFamilyAndGivenNamesIndependentlyInCvLanguageOrder() {
+        byte[] source = ResumeWordDocument.fromText("{{Nf}}\n{{Ng}}");
+        ResumeWordDocument.validateTemplate(source);
+        assertEquals(List.of("fullName"), ResumeWordDocument.templateFields(source));
+        assertEquals(
+            List.of("Nguyễn", "Minh Anh"),
+            ResumeWordDocument.documentText(
+                ResumeWordDocument.fill(source, Map.of("full_name", "Nguyễn  Minh Anh", "language", "vi"))
+            ).lines().toList()
+        );
+        assertEquals(
+            List.of("Peterson", "Liam James"),
+            ResumeWordDocument.documentText(
+                ResumeWordDocument.fill(source, Map.of("full_name", "Liam James Peterson", "language", "en"))
+            ).lines().toList()
+        );
+        byte[] onlyGivenName = ResumeWordDocument.fromText("{{Ng}}");
+        ResumeWordDocument.validateTemplate(onlyGivenName);
+        assertEquals(
+            List.of("Liam"),
+            ResumeWordDocument.documentText(
+                ResumeWordDocument.fill(onlyGivenName, Map.of("full_name", "Liam", "language", "en"))
+            ).lines().toList()
+        );
+    }
+
+    @Test
+    void discoversAndFillsWordContentSlotsAndCustomFields() {
+        byte[] source = ResumeWordDocument.fromText(
+            "{{N}}\n{{x2R}}\n{{x2H1}}\n{{x2H2}}\n{{k1}}\nGiải thưởng: {{custom:Giải thưởng}}"
+        );
+        assertEquals(
+            List.of("fullName", "experience2Role", "experience2Highlight1", "experience2Highlight2", "skill1",
+                "custom:Giải thưởng"),
+            ResumeWordDocument.templateFields(source)
+        );
+        var data = Map.<String, Object>of(
+            "full_name", "Alex Morgan",
+            "experience", List.of(Map.of(), Map.of("job_title", "Engineer", "highlights", List.of("Built a prototype"))),
+            "skills", List.of(Map.of("name", "CAD"))
+        );
+        var supplied = Map.<String, Object>of(
+            "experience2Highlight2", "Led a team", "custom:Giải thưởng", "Innovation award"
+        );
+        String templateId = "d6674f6b-62f5-40c7-ba65-71823b95bff9";
+        var frontend = Map.of("powerPointFields", Map.of(templateId, supplied));
+        var normalized = ResumeData.normalize(Map.of("frontend_fields", frontend));
+        assertEquals(frontend, normalized.get("frontend_fields"));
+        assertEquals(
+            List.of("Alex Morgan", "Engineer", "Built a prototype", "Led a team", "CAD", "Giải thưởng: Innovation award"),
+            ResumeWordDocument.documentText(ResumeWordDocument.fill(source, data, supplied)).lines().toList()
+        );
+    }
 
     @Test
     void fillsProfileLinksInsideTheOriginalWordTable() throws Exception {

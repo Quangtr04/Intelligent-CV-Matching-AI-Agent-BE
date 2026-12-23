@@ -38,6 +38,19 @@ public class ResumeGenerationController {
     ) {
     }
 
+    public record PrepareRequest(
+        UUID jobId,
+        @Size(max = 30000)
+        String jdText,
+        @Pattern(regexp = "vi|en")
+        String language,
+        @Size(max = 150)
+        String position,
+        @Size(max = 100)
+        String careerCategory
+    ) {
+    }
+
     @PostMapping(value = "/extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> extract(
         @RequestPart
@@ -58,6 +71,22 @@ public class ResumeGenerationController {
         @PathVariable
         UUID id) {
         return service.view(id);
+    }
+
+    @PostMapping("/prepare")
+    public Map<String, Object> prepare(
+        @Valid
+        @RequestBody
+        PrepareRequest request) {
+        return service.prepare(request.jobId(), request.jdText(), request.language(), request.position(),
+            request.careerCategory());
+    }
+
+    @GetMapping("/template-recommendations")
+    public Object templateRecommendations(
+        @RequestParam
+        UUID jobId) {
+        return service.recommendationsForJob(jobId);
     }
 
     @PutMapping("/{id}/template")

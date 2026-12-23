@@ -234,13 +234,13 @@ public final class ResumeData {
             if (!template.matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
                 throw ApiException.badRequest("Invalid PowerPoint template ID");
             }
-            if (!(entry.getValue() instanceof Map<?, ?> fields) || fields.size() > 100) {
+            if (!(entry.getValue() instanceof Map<?, ?> fields) || fields.size() > 220) {
                 throw ApiException.badRequest("Invalid PowerPoint template fields");
             }
             var values = new LinkedHashMap<String, String>();
             for (var field : fields.entrySet()) {
                 String name = text(field.getKey(), "PowerPoint field name", 67);
-                if (!name.matches("custom:[\\p{L}\\p{N} _-]{1,60}")) {
+                if (!ResumeWordDocument.allowsTemplateValue(name)) {
                     throw ApiException.badRequest("Invalid custom PowerPoint field");
                 }
                 values.put(name, text(field.getValue(), "PowerPoint field value", 2000));

@@ -15,7 +15,7 @@ public record ResumeTemplateRequest(
     @Size(max = 150)
     String careerPath,
     @NotBlank
-    @Pattern(regexp = "vi|en")
+    @Pattern(regexp = "vi|en|both")
     String language,
     @Size(max = 2000)
     String description,

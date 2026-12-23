@@ -19,8 +19,17 @@ public class ResumeTemplateAdminRepository {
     public List<Map<String, Object>> list(
         int limit,
         int offset) {
-        return db
-            .list("SELECT * FROM resume_templates ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", limit, offset);
+        return db.list(
+            """
+            SELECT t.*, EXISTS (
+                SELECT 1 FROM resume_template_word_documents w WHERE w.template_id = t.id
+            ) AS has_word_document
+            FROM resume_templates t
+            ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?
+            """,
+            limit,
+            offset
+        );
     }
 
     public Map<String, Object> get(

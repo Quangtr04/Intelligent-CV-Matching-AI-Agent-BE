@@ -29,12 +29,29 @@ public class ResumeTemplateBindingController {
     public List<Suggestion> suggest(
         @RequestBody
         List<Row> rows) {
+        return suggest(rows, false);
+    }
+
+    @PostMapping("/api/v1/admin/resume-templates/docx-field-suggestions")
+    public List<Suggestion> suggestWord(
+        @RequestBody
+        List<Row> rows) {
+        return suggest(rows, true);
+    }
+
+    private List<Suggestion> suggest(
+        List<Row> rows,
+        boolean word) {
         current.requireStaffOrOperationsRole();
         ResumeTemplateBindings.validateRows(rows);
         if (rows.isEmpty()) {
             return List.of();
         }
-        var input = Map.<String, Object>of("rows", rows, "field_keys", ResumeTemplateBindings.fieldKeys());
+        var input = Map.<String, Object>of(
+            "rows", rows,
+            "field_keys", ResumeTemplateBindings.fieldKeys(),
+            "document_format", word ? "docx" : "pptx"
+        );
         var result = ai.generate(ResumeTemplateBindings.FEATURE, input);
         int limit = ResumeTemplateBindings.suggestionLimit(result.get("_max_suggestions"));
         return ResumeTemplateBindings.checkedSuggestions(rows, result.get("suggestions"), limit);

@@ -70,6 +70,19 @@ class ResumeTemplateAdminServiceTest {
     }
 
     @Test
+    void validatesAndStoresTemplatesThatSupportBothLanguages() {
+        UUID id = UUID.randomUUID();
+        when(db.create(anyMap())).thenReturn(id);
+        when(db.get(id)).thenReturn(Map.of("id", id, "language", "both"));
+        var request = new ResumeTemplateRequest("Bilingual CV", null, "both", null, true, false, HTML);
+        try (var validator = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertTrue(validator.getValidator().validate(request).isEmpty());
+        }
+        assertEquals("both", service.create(request).get("language"));
+        verify(db).create(argThat(values -> "both".equals(values.get("language"))));
+    }
+
+    @Test
     void packageAvailabilityUpdatesAllowedSubscriptionTiersAndAudits() {
         UUID id = UUID.randomUUID();
         Map<String, Object> before = Map.of("id", id, "allowed_tier_codes", List.of("FREE", "BASIC", "PRO"));

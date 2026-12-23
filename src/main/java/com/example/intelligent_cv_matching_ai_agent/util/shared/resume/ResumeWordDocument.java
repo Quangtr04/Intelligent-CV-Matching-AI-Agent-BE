@@ -22,9 +22,41 @@ public final class ResumeWordDocument {
 
     public static final String MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-    private static final Pattern FIELD = Pattern.compile("\\{\\{\\s*([a-zA-Z][a-zA-Z0-9]*)\\s*}}");
+    private static final Pattern FIELD = Pattern.compile(
+        "\\{\\{\\s*([a-zA-Z][a-zA-Z0-9]*|custom:[\\p{L}\\p{M}\\p{N} _-]{1,60}?)\\s*}}"
+    );
+
+    private static final Pattern CUSTOM_FIELD = Pattern.compile("custom:[\\p{L}\\p{M}\\p{N} _-]{1,60}");
+
+    private static final Pattern SKILL_SLOT = Pattern.compile("k([1-9]|1\\d|20)");
+
+    private static final Pattern HIGHLIGHT_SLOT = Pattern.compile("x(10|[1-9])H(10|[1-9])");
+
+    private static final Pattern CONTENT_FIELD = Pattern.compile("skill([1-9]|1\\d|20)|experience(10|[1-9])Highlight(10|[1-9])");
 
     private static final String WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    private static final Map<String, String> SHORT_FIELDS = Map.ofEntries(
+        Map.entry("N", "fullName"), Map.entry("R", "position"), Map.entry("E", "email"),
+        Map.entry("P", "phone"), Map.entry("A", "address"), Map.entry("G", "github"),
+        Map.entry("I", "linkedin"), Map.entry("W", "website"), Map.entry("B", "dateOfBirth"),
+        Map.entry("S", "professionalSummary"), Map.entry("K", "skills"), Map.entry("X", "experiences"),
+        Map.entry("U", "education"), Map.entry("J", "projects"), Map.entry("C", "certifications"),
+        Map.entry("L", "languages"), Map.entry("Na", "nameLine1"), Map.entry("Nb", "nameLine2"),
+        Map.entry("Nf", "familyName"), Map.entry("Ng", "givenName")
+    );
+
+    private static final Map<String, String> SHORT_EXPERIENCE = Map.of(
+        "C", "Company", "R", "Role", "L", "Location", "S", "StartDate", "E", "EndDate",
+        "D", "Description", "H", "Highlights"
+    );
+
+    private static final Map<String, String> SHORT_EDUCATION = Map.of(
+        "S", "School", "B", "Degree", "M", "Major", "T", "StartDate", "E", "EndDate",
+        "G", "Gpa", "D", "Description", "H", "Highlights"
+    );
+
+    private static final Pattern SHORT_INDEXED = Pattern.compile("([xu])(10|[1-9])([A-Z][a-zA-Z]*)");
 
     private ResumeWordDocument() {
     }
@@ -42,9 +74,33 @@ public final class ResumeWordDocument {
 
     public static void validateTemplate(
         byte[] bytes) {
-        if (FIELD.matcher(documentText(bytes)).results().noneMatch(match -> "fullName".equals(match.group(1)))) {
-            throw ApiException.badRequest("Add the {{fullName}} field to the Word template before saving");
+        var present = FIELD.matcher(documentText(bytes)).results()
+            .map(match -> canonicalField(match.group(1))).collect(java.util.stream.Collectors.toSet());
+        if (java.util.Collections.disjoint(present, List.of("fullName", "familyName", "givenName"))
+            && !(present.contains("nameLine1") && present.contains("nameLine2"))) {
+            throw ApiException.badRequest("Add a name field to the Word template before saving");
         }
+    }
+
+    private static String canonicalField(
+        String field) {
+        var skill = SKILL_SLOT.matcher(field);
+        if (skill.matches()) {
+            return "skill" + skill.group(1);
+        }
+        var highlight = HIGHLIGHT_SLOT.matcher(field);
+        if (highlight.matches()) {
+            return "experience" + highlight.group(1) + "Highlight" + highlight.group(2);
+        }
+        var indexed = SHORT_INDEXED.matcher(field);
+        if (indexed.matches()) {
+            boolean work = "x".equals(indexed.group(1));
+            var suffix = (work ? SHORT_EXPERIENCE : SHORT_EDUCATION).get(indexed.group(3));
+            if (suffix != null) {
+                return (work ? "experience" : "education") + indexed.group(2) + suffix;
+            }
+        }
+        return SHORT_FIELDS.getOrDefault(field, field);
     }
 
     public static String documentText(
@@ -80,8 +136,20 @@ public final class ResumeWordDocument {
     public static byte[] fill(
         byte[] source,
         Map<String, Object> data) {
+        return fill(source, data, Map.of());
+    }
+
+    public static byte[] fill(
+        byte[] source,
+        Map<String, Object> data,
+        Map<String, Object> supplied) {
         try (var doc = open(source)) {
-            var fields = fieldsFor(data);
+            var fields = wordFields(data);
+            supplied.forEach((key, value) -> {
+                if (value instanceof String input && allowsTemplateValue(key)) {
+                    fields.put(key, input);
+                }
+            });
             fillBody(doc, fields);
             doc.getHeaderList().forEach(header -> fillBody(header, fields));
             doc.getFooterList().forEach(footer -> fillBody(footer, fields));
@@ -89,6 +157,53 @@ public final class ResumeWordDocument {
         } catch (IOException error) {
             throw ApiException.badRequest("Could not fill the DOCX template");
         }
+    }
+
+    static boolean allowsTemplateValue(
+        String key) {
+        return CUSTOM_FIELD.matcher(key).matches() || CONTENT_FIELD.matcher(key).matches();
+    }
+
+    public static List<String> templateFields(
+        byte[] source) {
+        var known = wordFields(Map.of());
+        return FIELD.matcher(documentText(source)).results().map(match -> canonicalField(match.group(1)))
+            .map(field -> List.of("nameLine1", "nameLine2", "familyName", "givenName").contains(field) ? "fullName" : field)
+            .filter(field -> known.containsKey(field) || CUSTOM_FIELD.matcher(field).matches())
+            .distinct().toList();
+    }
+
+    private static Map<String, String> wordFields(
+        Map<String, Object> data) {
+        var fields = fieldsFor(data);
+        String name = fields.get("fullName").strip();
+        int split = name.lastIndexOf(' ');
+        fields.put("nameLine1", split < 0 ? name : name.substring(0, split).stripTrailing());
+        fields.put("nameLine2", split < 0 ? "" : name.substring(split + 1));
+        String orderedName = name.replaceAll("(?U)\\s+", " ").strip();
+        boolean familyFirst = !"en".equalsIgnoreCase(text(data.get("language")));
+        int nameSeparator = familyFirst ? orderedName.indexOf(' ') : orderedName.lastIndexOf(' ');
+        String leading = nameSeparator < 0 ? "" : orderedName.substring(0, nameSeparator);
+        String trailing = nameSeparator < 0 ? "" : orderedName.substring(nameSeparator + 1);
+        fields.put("familyName", familyFirst ? leading : trailing);
+        fields.put("givenName", nameSeparator < 0 ? orderedName : familyFirst ? trailing : leading);
+        var skills = array(data.get("skills"));
+        for (int index = 0; index < 20; index++) {
+            Object skill = index < skills.size() ? skills.get(index) : "";
+            fields.put("skill" + (index + 1), skill instanceof String value ? value : text(object(skill).get("name")));
+        }
+        var experiences = array(data.get("experience"));
+        for (int index = 0; index < 10; index++) {
+            var row = index < experiences.size() ? object(experiences.get(index)) : Map.<String, Object>of();
+            var highlights = array(row.get("highlights"));
+            var lines = text(row.get("description")).lines().toList();
+            for (int line = 0; line < 10; line++) {
+                String value = line < highlights.size() ? text(highlights.get(line))
+                    : highlights.isEmpty() && line < lines.size() ? lines.get(line) : "";
+                fields.put("experience" + (index + 1) + "Highlight" + (line + 1), value);
+            }
+        }
+        return fields;
     }
 
     private static XWPFDocument open(
@@ -279,7 +394,9 @@ public final class ResumeWordDocument {
             offsets[i] = original.length();
             original.append(nodes.get(i).getStringValue());
         }
-        var matches = FIELD.matcher(original).results().filter(match -> fields.containsKey(match.group(1))).toList();
+        var matches = FIELD.matcher(original).results()
+            .filter(match -> fields.containsKey(canonicalField(match.group(1)))
+                || CUSTOM_FIELD.matcher(match.group(1)).matches()).toList();
         for (var match : matches.reversed()) {
             int first = nodeAt(offsets, match.start());
             int last = nodeAt(offsets, match.end() - 1);
@@ -287,7 +404,7 @@ public final class ResumeWordDocument {
             CTText end = nodes.get(last);
             String prefix = start.getStringValue().substring(0, match.start() - offsets[first]);
             String suffix = end.getStringValue().substring(match.end() - offsets[last]);
-            String value = fields.get(match.group(1));
+            String value = fields.getOrDefault(canonicalField(match.group(1)), "");
             String replacement = prefix + value + (start == end ? suffix : "");
             writeLines(start, replacement);
             if (start != end) {

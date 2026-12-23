@@ -8,8 +8,10 @@ import com.example.intelligent_cv_matching_ai_agent.security.shared.CurrentUser;
 import com.example.intelligent_cv_matching_ai_agent.service.shared.jobs.JobService;
 import com.example.intelligent_cv_matching_ai_agent.service.shared.ai.AiService;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeGenerationData;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeTemplateCareerMatch;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeIdentity;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeInput;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.jobs.QuickJobMatcher;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.JobRequirementExtractor;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
@@ -87,6 +89,25 @@ public class ResumeGenerationService {
         UUID jobId,
         String customText,
         String language) {
+        return start(jobId, customText, language, true, "", "");
+    }
+
+    public Map<String, Object> prepare(
+        UUID jobId,
+        String customText,
+        String language,
+        String position,
+        String careerCategory) {
+        return start(jobId, customText, language, false, position, careerCategory);
+    }
+
+    private Map<String, Object> start(
+        UUID jobId,
+        String customText,
+        String language,
+        boolean analyze,
+        String position,
+        String careerCategory) {
         UUID owner = owner();
         if ((jobId == null) == (customText == null)) {
             throw ApiException.badRequest("Choose an existing job or enter a custom JD");
@@ -100,6 +121,24 @@ public class ResumeGenerationService {
         var templates = availableTemplates(owner, lang);
         if (templates.isEmpty()) {
             throw ApiException.conflict("No suitable CV templates are available for this language");
+        }
+        if (!analyze) {
+            String requirements = text(job.get("parsed_requirements"));
+            var experience = QuickJobMatcher.experienceComparison(
+                QuickJobMatcher.fromProfile(
+                    resumeData.findCandidateProfilesByUserId(owner).orElseGet(Map::of),
+                    List.of()
+                ).yearsExperience(),
+                requirements.isBlank() ? jd : requirements
+            );
+            var analysis = fields(
+                "job_title", jobId == null ? text(position).strip() : text(job.get("job_title")),
+                "job_category", jobId == null ? text(careerCategory).strip() : text(job.get("role_category")),
+                "company", text(job.get("company_name")),
+                "template_ids", List.copyOf(templates.keySet()),
+                "experience_comparison", experience
+            );
+            return createSession(owner, jobId, jd, lang, analysis, FlowSupport.hash("cv-prepare\n" + jd));
         }
         List<Map<String, Object>> hints = jobId == null
             ? List.of()
@@ -142,6 +181,16 @@ public class ResumeGenerationService {
             analysis = new LinkedHashMap<>(analysis);
             analysis.put("job_title", jobTitle);
         }
+        return createSession(owner, jobId, jd, lang, analysis, key);
+    }
+
+    private Map<String, Object> createSession(
+        UUID owner,
+        UUID jobId,
+        String jd,
+        String lang,
+        Map<String, Object> analysis,
+        String key) {
         UUID id = sessions.insert(
             fields(
                 "user_id",
@@ -170,8 +219,47 @@ public class ResumeGenerationService {
         row.remove("user_id");
         row.remove("generation_hash");
         row.remove("analysis_key");
-        row.put("templates", recommended(row, owner).values());
+        var templates = recommended(row, owner).values();
+        var metadata = object(row.get("analysis"));
+        if (metadata.containsKey("experience_comparison")) {
+            String category = text(metadata.get("job_category"));
+            if (!metadata.containsKey("job_category") && row.get("job_id") != null) {
+                try {
+                    category = text(jobs.job(uuid(row.get("job_id"))).get("role_category"));
+                } catch (ApiException error) {
+                    if (error.status() != 404) throw error;
+                }
+            }
+            row.put("templates", rankByCareer(templates, category, text(metadata.get("job_title"))));
+        } else {
+            row.put("templates", templates);
+        }
         return row;
+    }
+
+    public List<Map<String, Object>> recommendationsForJob(
+        UUID jobId) {
+        UUID owner = owner();
+        var job = jobs.job(jobId);
+        if (!"ACTIVE".equals(job.get("status"))) {
+            throw ApiException.notFound("Job is no longer available");
+        }
+        return rankByCareer(
+            resumes.templatesWithAccess(owner), text(job.get("role_category")), text(job.get("job_title"))
+        );
+    }
+
+    private static List<Map<String, Object>> rankByCareer(
+        Collection<Map<String, Object>> templates,
+        String category,
+        String title) {
+        return templates.stream().map(template -> {
+            var ranked = new LinkedHashMap<>(template);
+            ranked.put("career_match_score", ResumeTemplateCareerMatch.score(text(template.get("career_path")), category, title));
+            return (Map<String, Object>) ranked;
+        }).sorted(java.util.Comparator.comparingInt(
+            (Map<String, Object> template) -> (int) template.get("career_match_score")
+        ).reversed()).toList();
     }
 
     @Transactional
@@ -206,7 +294,10 @@ public class ResumeGenerationService {
         }
         List<String> identityMissing = List.copyOf(missing);
         ResumeIdentity.populateAvailable(facts, identity);
-        facts.put("position", text(object(session.get("analysis")).get("job_title")));
+        String position = text(object(session.get("analysis")).get("job_title"));
+        if (!position.isBlank()) {
+            facts.put("position", position);
+        }
         var sections = sections(template);
         for (String section : sections) {
             Object value = facts.get(section);
@@ -242,7 +333,10 @@ public class ResumeGenerationService {
         String title = ResumeInput.requiredTitle(request);
         var facts = ResumeData.normalize(ResumeInput.document(request));
         ResumeIdentity.fromProfile(facts, resumeData.getCvIdentity(owner), language, false);
-        facts.put("position", text(object(session.get("analysis")).get("job_title")));
+        String position = text(object(session.get("analysis")).get("job_title"));
+        if (!position.isBlank()) {
+            facts.put("position", position);
+        }
         var resumeId = ResumeInput.optionalUuid(session.get("resume_id"));
         String hash = FlowSupport.hash(JSON.writeValueAsString(List.of(title, facts)));
         if (resumeId != null && !Boolean.TRUE.equals(request.get("regenerate"))
@@ -327,7 +421,7 @@ public class ResumeGenerationService {
             String lang = text(template.get("language"));
             String source = text(template.get("html_content"));
             var html = Jsoup.parse(source);
-            if ((lang.isBlank() || lang.equals(language))
+            if ((lang.isBlank() || "both".equals(lang) || lang.equals(language))
                 && (ResumePlaceholders.dynamic(source) || !html.select("[data-cv-field=fullName]").isEmpty()
                     && !html.select("[data-cv-field=contact]").isEmpty() && !sections(template).isEmpty())) {
                 available.put(text(template.get("id")), template);

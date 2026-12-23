@@ -56,6 +56,24 @@ public class ResumeWordDocumentController {
         return word(service.preview(id, request));
     }
 
+    @GetMapping("/resumes/templates/{id}/document-sample")
+    public ResponseEntity<byte[]> documentSample(
+        @PathVariable
+        UUID id,
+        @RequestParam(required = false)
+        String language) {
+        return word(service.sampleTemplate(id, language, false));
+    }
+
+    @GetMapping({"/admin/resume-templates/{id}/document-sample", "/staff/resume-templates/{id}/document-sample"})
+    public ResponseEntity<byte[]> adminDocumentSample(
+        @PathVariable
+        UUID id,
+        @RequestParam(required = false)
+        String language) {
+        return word(service.sampleTemplate(id, language, true));
+    }
+
     @GetMapping("/resumes/templates/{id}/document-fields")
     public ResumePowerPoint.TemplateForm templateFields(
         @PathVariable
