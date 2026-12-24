@@ -84,7 +84,7 @@ public final class AiFeatureCatalog {
 
     private static String loadTaskGuidance(
         String code) {
-        try (var resource = AiFeatureCatalog.class.getResourceAsStream("/ai-prompts/" + code + ".txt")) {
+        try (var resource = AiFeatureCatalog.class.getResourceAsStream("/ai-prompts/" + code + ".md")) {
             return resource == null
                 ? "Dựa trên dữ liệu được gửi kèm, thực hiện yêu cầu của tính năng này."
                 : new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
