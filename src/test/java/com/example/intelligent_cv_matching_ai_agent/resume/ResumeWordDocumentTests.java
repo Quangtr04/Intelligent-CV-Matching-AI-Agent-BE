@@ -1,6 +1,7 @@
 package com.example.intelligent_cv_matching_ai_agent.resume;
 
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeWordDocument;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumePowerPoint;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeFileExtractor;
 import com.example.intelligent_cv_matching_ai_agent.service.candidate.resume.ResumeWordDocumentService;
@@ -18,6 +19,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFTextBox;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -32,6 +35,45 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResumeWordDocumentTests {
+
+    @Test
+    void fillsOnlyChosenSocialLinksIntoOneWordSlot() throws Exception {
+        byte[] template = ResumeWordDocument.fromText("{{N}}\n{{socialLinks}}");
+        assertEquals(List.of("fullName", "github", "linkedin"), ResumeWordDocument.templateFields(template));
+        for (var links : List.of(
+            Map.of("github", "github.com/minh"),
+            Map.of("linkedin", "linkedin.com/in/minh"),
+            Map.of("github", "github.com/minh", "linkedin", "linkedin.com/in/minh"),
+            Map.<String, String>of()
+        )) {
+            byte[] filled = ResumeWordDocument.fill(template, Map.of("full_name", "Minh", "frontend_fields", links));
+            try (var word = new XWPFDocument(new ByteArrayInputStream(filled))) {
+                assertEquals(links.size(), word.getHyperlinks().length);
+                assertEquals(links.size(), word.getAllPictures().size());
+                assertFalse(word.getParagraphs().getLast().getText().contains("{{socialLinks}}"));
+            }
+        }
+    }
+
+    @Test
+    void listsSkillsOnSeparateBulletedLinesInWordAndPowerPoint() throws Exception {
+        var data = Map.<String, Object>of("skills", List.of(Map.of("name", "React"), Map.of("name", "SQL")));
+        byte[] word = ResumeWordDocument.fill(ResumeWordDocument.fromText("• {{skills}}"), data);
+        assertEquals(List.of("• React", "• SQL"), ResumeWordDocument.documentText(word).lines().toList());
+
+        try (var source = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var box = source.createSlide().createTextBox();
+            box.setText("{{skills}}");
+            box.getTextParagraphs().getFirst().setBullet(true);
+            source.write(output);
+            byte[] filled = ResumePowerPoint.fill(output.toByteArray(), data);
+            try (var result = new XMLSlideShow(new ByteArrayInputStream(filled))) {
+                var updated = (XSLFTextBox) result.getSlides().getFirst().getShapes().getFirst();
+                assertTrue(updated.getTextParagraphs().getFirst().isBullet());
+                assertEquals(List.of("React", "• SQL"), updated.getText().lines().toList());
+            }
+        }
+    }
 
     @Test
     void candidateWordPreviewsCheckAccessWithoutLockingTheTemplate() {

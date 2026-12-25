@@ -75,6 +75,13 @@ public class CareerToolsController {
         return service.feedback(id, input);
     }
 
+    @PostMapping("/jobs/pasted/ats")
+    public Map<String, Object> pastedAts(
+        @RequestBody
+        Map<String, Object> input) {
+        return gate.run("JOB_ATS", () -> service.pastedAts(input));
+    }
+
     @PostMapping("/jobs/{jobId}/ats")
     public Map<String, Object> ats(
         @PathVariable

@@ -84,7 +84,13 @@ public class ProfileRepository {
         Object... args) {
         return db.list(
             ("SELECT cps.skill_id,s.name,s.slug,cps.proficiency_level,"
-                + "cps.years_experience FROM candidate_profile_skills cps JOIN skills s "
+                + "cps.years_experience, EXISTS (SELECT 1 FROM assessment_sessions a "
+                + "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(a.skill_scores)='array' "
+                + "THEN a.skill_scores ELSE '[]'::jsonb END) AS result "
+                + "WHERE a.user_id=cps.user_id AND a.status='completed' "
+                + "AND result->>'profile_status'='APPLIED' AND result->>'profile_skill_id'=cps.skill_id::text "
+                + "AND result->>'profile_level'=upper(cps.proficiency_level)) AS assessed "
+                + "FROM candidate_profile_skills cps JOIN skills s "
                 + "ON s.id=cps.skill_id WHERE cps.user_id=? ORDER BY s.name"),
             args
         );

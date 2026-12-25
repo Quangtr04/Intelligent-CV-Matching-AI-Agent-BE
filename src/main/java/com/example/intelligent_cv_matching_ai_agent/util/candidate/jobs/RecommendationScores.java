@@ -10,16 +10,38 @@ public final class RecommendationScores {
 
     public static final String KIND = "RECOMMENDATION_SKILLS_POSITION";
 
-    private static final double SKILL_WEIGHT = 0.90;
-
-    private static final double POSITION_WEIGHT = 0.10;
+    public static final Weights DEFAULT_WEIGHTS = new Weights(90, 10, 70, 30);
 
     private static final Pattern SENIORITY =
         Pattern.compile("intern|fresher|junior|middle|mid|senior|sr|jr|principal|staff|level|\\d+");
 
     public record SkillComparison(
         List<String> matched,
-        List<String> missing
+        List<String> missing,
+        int priorityMatched,
+        int priorityTotal
+    ) {
+    }
+
+    public record Weights(
+        int skillPercent,
+        int positionPercent,
+        int prioritySkillPercent,
+        int nonPrioritySkillPercent
+    ) {
+
+        public Weights {
+            if (skillPercent < 0 || skillPercent > 100 || positionPercent != 100 - skillPercent
+                || prioritySkillPercent < 0 || prioritySkillPercent > 100
+                || nonPrioritySkillPercent != 100 - prioritySkillPercent) {
+                throw new IllegalArgumentException("Recommendation weight pairs must each total 100 percent");
+            }
+        }
+    }
+
+    private record JobSkill(
+        String name,
+        boolean priority
     ) {
     }
 
@@ -29,19 +51,48 @@ public final class RecommendationScores {
     public static void apply(
         Map<String, Object> job,
         CandidateSearchProfile.Document candidate) {
+        apply(job, candidate, DEFAULT_WEIGHTS);
+    }
+
+    public static void apply(
+        Map<String, Object> job,
+        CandidateSearchProfile.Document candidate,
+        Weights weights) {
         var skills = compareSkills(job, candidate);
         int matched = skills.matched().size();
         int total = matched + skills.missing().size();
+        int priorityMatched = skills.priorityMatched();
+        int priorityTotal = skills.priorityTotal();
+        int nonPriorityMatched = matched - priorityMatched;
+        int nonPriorityTotal = total - priorityTotal;
+        Double priorityCoverage = priorityTotal == 0 ? null : (double) priorityMatched / priorityTotal;
+        Double nonPriorityCoverage = nonPriorityTotal == 0 ? null : (double) nonPriorityMatched / nonPriorityTotal;
         Double position =
             positionSimilarity(text(candidate.profile().get("desired_job_title")), text(job.get("job_title")));
         boolean available = total > 0 || position != null;
-        double coverage = total == 0 ? 0 : (double) matched / total;
-        double score = SKILL_WEIGHT * coverage + POSITION_WEIGHT * (position == null ? 0 : position);
+        // With only one skill group, that group supplies the whole skill component.
+        double coverage = priorityCoverage == null
+            ? Objects.requireNonNullElse(nonPriorityCoverage, 0.0)
+            : nonPriorityCoverage == null
+                ? priorityCoverage
+                : (weights.prioritySkillPercent() * priorityCoverage
+                    + weights.nonPrioritySkillPercent() * nonPriorityCoverage) / 100;
+        double score =
+            (weights.skillPercent() * coverage + weights.positionPercent() * Objects.requireNonNullElse(position, 0.0))
+                / 100;
         job.put("score_available", available);
         job.put("final_score", available ? score : null);
         job.put("skill_coverage", total > 0 ? coverage : null);
         job.put("skill_match_count", matched);
         job.put("skill_total", total);
+        job.put("skill_weight", weights.skillPercent() / 100.0);
+        job.put("position_weight", weights.positionPercent() / 100.0);
+        job.put("priority_skill_weight", weights.prioritySkillPercent() / 100.0);
+        job.put("non_priority_skill_weight", weights.nonPrioritySkillPercent() / 100.0);
+        job.put("priority_skill_match_count", priorityMatched);
+        job.put("priority_skill_total", priorityTotal);
+        job.put("non_priority_skill_match_count", nonPriorityMatched);
+        job.put("non_priority_skill_total", nonPriorityTotal);
         job.put("position_similarity", position);
     }
 
@@ -79,9 +130,21 @@ public final class RecommendationScores {
             "score_kind",
             KIND,
             "skill_weight",
-            SKILL_WEIGHT,
+            job.get("skill_weight"),
             "position_weight",
-            POSITION_WEIGHT,
+            job.get("position_weight"),
+            "priority_skill_weight",
+            job.get("priority_skill_weight"),
+            "non_priority_skill_weight",
+            job.get("non_priority_skill_weight"),
+            "priority_skill_match_count",
+            job.get("priority_skill_match_count"),
+            "priority_skill_total",
+            job.get("priority_skill_total"),
+            "non_priority_skill_match_count",
+            job.get("non_priority_skill_match_count"),
+            "non_priority_skill_total",
+            job.get("non_priority_skill_total"),
             "skill_coverage",
             job.get("skill_coverage"),
             "skill_match_count",
@@ -101,21 +164,38 @@ public final class RecommendationScores {
         SkillCatalog catalog = SkillCatalog.get();
         Set<String> candidateSkills = new HashSet<>();
         candidate.evidence().skills().forEach(skill -> candidateSkills.add(catalog.comparisonKey(text(skill))));
-        Map<String, String> jobSkills = new LinkedHashMap<>();
+        Map<String, JobSkill> jobSkills = new LinkedHashMap<>();
         for (Object entry : array(job.get("skills"))) {
-            String name = text(object(entry).get("name"));
+            var row = object(entry);
+            String name = text(row.get("name"));
             if (!name.isBlank()) {
-                jobSkills.putIfAbsent(catalog.comparisonKey(name), catalog.canonicalName(name));
+                boolean priority = Boolean.TRUE.equals(row.get("required"));
+                var skill = new JobSkill(catalog.canonicalName(name), priority);
+                jobSkills.merge(
+                    catalog.comparisonKey(name),
+                    skill,
+                    (
+                        first,
+                        next) -> next.priority() ? next : first
+                );
             }
         }
         List<String> matched = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        jobSkills.forEach(
-            (
-                key,
-                name) -> (candidateSkills.contains(key) ? matched : missing).add(name)
-        );
-        return new SkillComparison(matched, missing);
+        int priorityMatched = 0;
+        int priorityTotal = 0;
+        for (var entry : jobSkills.entrySet()) {
+            var skill = entry.getValue();
+            boolean matches = candidateSkills.contains(entry.getKey());
+            (matches ? matched : missing).add(skill.name());
+            if (skill.priority()) {
+                priorityTotal++;
+                if (matches) {
+                    priorityMatched++;
+                }
+            }
+        }
+        return new SkillComparison(matched, missing, priorityMatched, priorityTotal);
     }
 
     public static Comparator<Map<String, Object>> ranking() {

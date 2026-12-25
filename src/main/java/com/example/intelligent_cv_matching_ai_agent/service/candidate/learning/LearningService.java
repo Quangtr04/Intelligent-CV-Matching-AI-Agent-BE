@@ -101,6 +101,12 @@ public class LearningService {
         return assessments.answer(id, answer.questionId(), answer.selectedOption());
     }
 
+    public Map<String, Object> confirmLowerSkillLevel(
+        UUID id,
+        String skill) {
+        return assessments.confirmLowerSkillLevel(id, skill);
+    }
+
     public Map<String, Object> submit(
         UUID id) {
         return withAssessmentRecommendations(assessments.submit(id));
@@ -238,13 +244,16 @@ public class LearningService {
         }
         UUID jobId = request.jobId();
         UUID resumeId = request.resumeId();
+        String pastedJd = request.jdText() == null ? "" : request.jdText().strip();
         var profile = db.findCandidateProfilesByUserId(user.id()).orElse(Map.of());
         var cv = resumeId == null ? Map.<String, Object>of() : resumes.owned(resumeId);
         if (!cv.isEmpty() && !"READY".equals(cv.get("status")))
             throw ApiException.conflict("Confirm CV data first");
 
         Map<String, Object> assessment;
-        if (request.assessmentId() != null) {
+        if (!pastedJd.isEmpty()) {
+            assessment = Map.of();
+        } else if (request.assessmentId() != null) {
             assessment = db.getAssessmentSessionsById(request.assessmentId(), user.id());
             UUID assessmentJob = LearningInputContext.optionalUuid(assessment.get("market_job_id"));
             if (jobId != null && !jobId.equals(assessmentJob)) {
@@ -283,7 +292,7 @@ public class LearningService {
                 assessmentSnapshot = Map.of();
                 assessedContext = null;
             }
-        } else if (resumeId != null || jobId == null) {
+        } else if (pastedJd.isEmpty() && (resumeId != null || jobId == null)) {
             throw ApiException.conflict("Generate and complete a new assessment using this confirmed CV and JD");
         }
         if (resumeId != null && cv.isEmpty()) {
@@ -292,22 +301,30 @@ public class LearningService {
                 throw ApiException.conflict("Confirm CV data first");
             }
         }
-        var job = assessedContext != null ? assessedContext.job() : db.getMarketJobPostsById(jobId);
+        String pastedTitle = text(request.targetJobTitle()).strip();
+        var job = !pastedJd.isEmpty()
+            ? fields("job_title", pastedTitle.isEmpty() ? "JD dán trực tiếp" : pastedTitle, "raw_content", pastedJd)
+            : assessedContext != null ? assessedContext.job() : db.getMarketJobPostsById(jobId);
         String target = text(job.get("job_title"));
         if (target.isBlank()) {
             throw ApiException.badRequest("Select a target career");
         }
 
         var profileSkills = db.listCandidateProfileSkillsByUserId(user.id());
-        List<Map<String, Object>> requirements =
-            assessedContext != null ? assessedContext.skills() : db.listMarketJobSkillsByMarketJobId(jobId);
+        List<Map<String, Object>> requirements = !pastedJd.isEmpty()
+            ? assessments.pastedSkills(pastedJd)
+            : assessedContext != null ? assessedContext.skills() : db.listMarketJobSkillsByMarketJobId(jobId);
+        if (!pastedJd.isEmpty() && requirements.isEmpty())
+            throw ApiException.badRequest("No supported skills were recognized in the pasted JD");
         var resumeSkills = resumeId == null ? List.<Map<String, Object>>of() : db.listResumeSkillsByResumeId(resumeId);
         var skillCatalog = com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog.get();
         var extractedRequirements =
             com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.JobRequirementExtractor.forJob(job);
         var requirementSnapshot =
             tools.jackson.databind.json.JsonMapper.builder().build().convertValue(extractedRequirements, Map.class);
-        String contextKey = jobId != null ? "job:" + jobId : "paste:" + text(assessmentSnapshot.get("jd_identity"));
+        String contextKey = !pastedJd.isEmpty()
+            ? "paste:profile:" + com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport.hash(pastedJd)
+            : jobId != null ? "job:" + jobId : "paste:" + text(assessmentSnapshot.get("jd_identity"));
         Map<String, Object> sourceSnapshot = fields(
             "job_id",
             jobId,

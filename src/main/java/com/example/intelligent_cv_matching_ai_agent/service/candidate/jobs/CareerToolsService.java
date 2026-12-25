@@ -202,6 +202,48 @@ public class CareerToolsService {
         return response;
     }
 
+    public Map<String, Object> pastedAts(
+        Map<String, Object> request) {
+        user.requireRole("CANDIDATE");
+        String jd = text(request.get("jdText")).strip();
+        if (jd.length() < 30 || jd.length() > 20000)
+            throw ApiException.badRequest("Job description must contain 30 to 20000 characters");
+        UUID resumeId;
+        try {
+            resumeId = UUID.fromString(text(request.get("resumeId")));
+        } catch (IllegalArgumentException invalid) {
+            throw ApiException.badRequest("A valid resumeId is required");
+        }
+        var cv = confirmed(resumeId);
+        var generated = ai.generate(
+            "JOB_ATS",
+            fields(
+                "resume",
+                cv.get("structured_data"),
+                "resume_text",
+                resumes.canonicalText(cv),
+                "jd_text",
+                jd,
+                "job",
+                fields("raw_content", jd),
+                "language",
+                CareerToolsSupport.languageOf(cv.get("language"))
+            )
+        );
+        return fields(
+            "ats_score",
+            FlowSupport.score(generated.get("ats_score"), 100, "ATS score"),
+            "strengths_json",
+            array(generated.get("strengths")),
+            "missing_skills_json",
+            array(generated.get("missing_skills")),
+            "improvement_suggestions_json",
+            array(generated.get("improvement_suggestions")),
+            "dimension_scores",
+            generated.get("dimension_scores")
+        );
+    }
+
     private boolean validAtsResponse(
         Map<String, Object> response,
         UUID resumeId,

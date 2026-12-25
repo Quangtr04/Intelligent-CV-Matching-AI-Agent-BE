@@ -17,6 +17,7 @@ import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,7 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 @Service
 public class RecommendationService {
 
-    public static final String VERSION = "recommendation-v8-skills-position";
+    public static final String VERSION = "recommendation-v9-priority-skills";
 
     private static final int MAX_RESULTS = 10;
 
@@ -58,6 +59,26 @@ public class RecommendationService {
 
     @Value("${app.recommendation.cache-seconds:600}")
     private int cacheSeconds = 600;
+
+    private RecommendationScores.Weights weights = RecommendationScores.DEFAULT_WEIGHTS;
+
+    @Autowired
+    void configureWeights(
+        @Value("${app.recommendation.skill-percent}")
+        int skillPercent,
+        @Value("${app.recommendation.position-percent}")
+        int positionPercent,
+        @Value("${app.recommendation.priority-skill-percent}")
+        int prioritySkillPercent,
+        @Value("${app.recommendation.non-priority-skill-percent}")
+        int nonPrioritySkillPercent) {
+        weights = new RecommendationScores.Weights(
+            skillPercent,
+            positionPercent,
+            prioritySkillPercent,
+            nonPrioritySkillPercent
+        );
+    }
 
     public RecommendationService(
         MatchingRepository matching,
@@ -142,7 +163,7 @@ public class RecommendationService {
         salaryPolicy.put("eligible_jobs", eligible == null ? catalog.get("active_jobs") : eligible.size());
         String hash = FlowSupport.hash(
             VERSION + "\n" + CandidateSearchProfile.VERSION + "\n" + SkillCatalog.get().version() + "\n"
-                + JobEmbeddingSupport.VERSION + "\n" + basis + "\n"
+                + JobEmbeddingSupport.VERSION + "\n" + weights + "\n" + basis + "\n"
                 + JSON.writeValueAsString(
                     documents.stream().map(doc -> fields("hash", doc.contentHash(), "resumes", doc.resumeIds()))
                         .toList()
@@ -214,7 +235,7 @@ public class RecommendationService {
                 var job = new LinkedHashMap<>(source);
                 UUID id = uuid(job.get("id"));
                 var prior = retrieved.get(id);
-                RecommendationScores.apply(job, documents.get(i));
+                RecommendationScores.apply(job, documents.get(i), weights);
                 if (prior == null || number(job.get("final_score"), -1) > number(prior.get("final_score"), -1)) {
                     job.put("document_index", i);
                     retrieved.put(id, job);

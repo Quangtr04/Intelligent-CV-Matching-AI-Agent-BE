@@ -47,7 +47,7 @@ Mockito|TECHNICAL|mockito
 Hibernate|TECHNICAL|hibernate
 Maven|TECHNICAL|maven
 Gradle|TECHNICAL|gradle
-Excel|TOOL|excel|microsoft excel
+Microsoft|TOOL|microsoft office|microsoft office 365|microsoft 365|ms office|office 365|microsoft word|ms word|excel|excell|microsoft excel|ms excel|powerpoint|power point|microsoft powerpoint|ms powerpoint|microsoft documentation|microsoft docs
 Business intelligence|KNOWLEDGE|business intelligence|bi tools
 n8n|TOOL|n8n
 Artificial intelligence|KNOWLEDGE|artificial intelligence|ai|tri tue nhan tao

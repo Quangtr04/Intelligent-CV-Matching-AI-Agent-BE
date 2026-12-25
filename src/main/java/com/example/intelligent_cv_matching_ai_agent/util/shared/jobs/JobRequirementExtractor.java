@@ -13,7 +13,7 @@ import org.jsoup.nodes.Element;
 /** Bounded evidence extraction. Unknown clauses remain reviewable; no model calls. */
 public final class JobRequirementExtractor {
 
-    public static final String VERSION = "requirements-v6";
+    public static final String VERSION = "requirements-v7";
 
     private static final Map<String, Pattern> PATTERNS = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -299,7 +299,8 @@ public final class JobRequirementExtractor {
                 if (rows.containsKey(key))
                     continue;
                 String f = fold(original);
-                List<Skill> skills = recognize(original);
+                List<Skill> skills =
+                    recognize(original).stream().filter(skill -> !incidentalMention(skill, f)).toList();
                 boolean requirementContext = !current.equals("UNSPECIFIED");
                 if (!requirementContext
                     && !f.matches(".*\\b(must|required|knowledge|experience|ability|yeu cau|kinh nghiem)\\b.*")
@@ -375,6 +376,22 @@ public final class JobRequirementExtractor {
         if (result.isEmpty())
             result.add("UNCLASSIFIED");
         return List.copyOf(result);
+    }
+
+    private static boolean incidentalMention(
+        Skill skill,
+        String clause) {
+        return switch (skill.id()) {
+            case "leadership" -> has(
+                clause,
+                "\\b(?:finance director|partner with|work with|report to|collaborate with)\\b.*\\bleadership\\b"
+            ) && !has(clause, "\\bleadership (?:skills?|experience)\\b");
+            case "recruitment" -> has(
+                clause,
+                "\\b(?:our team|our company|we)\\b.*\\b(?:has|have|offers?|provides?)\\b.*\\brecruitment capabilities\\b"
+            );
+            default -> false;
+        };
     }
 
     private static boolean has(

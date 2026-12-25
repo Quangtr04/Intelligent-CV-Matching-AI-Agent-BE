@@ -29,6 +29,7 @@ final class LearningResponseSchema {
             // Generate the knowledge question before its supporting JD quote, so evidence does not become the quiz.
             Map<String, Object> fields = new LinkedHashMap<>();
             fields.put("part", Map.of("type", "integer", "enum", List.of(1, 2)));
+            fields.put("assessment_level", Map.of("type", "integer", "enum", List.of(1, 2, 3, 4)));
             fields.put("related_skill_name", skill);
             fields.put("question_text", textSchema(1, 300));
             Map<String, Object> options = new LinkedHashMap<>();

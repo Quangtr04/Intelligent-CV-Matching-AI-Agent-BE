@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import javax.xml.namespace.QName;
 import org.apache.poi.openxml4j.opc.TargetMode;
+import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
+import org.apache.poi.common.usermodel.PictureType;
+import org.apache.poi.util.Units;
 import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
@@ -212,12 +215,21 @@ public final class ResumeWordDocument {
         var known = wordFields(Map.of());
         return FIELD.matcher(documentText(source)).results().map(match -> canonicalField(match.group(1))).map(
             field -> List.of("nameLine1", "nameLine2", "familyName", "givenName").contains(field) ? "fullName" : field
+        ).flatMap(
+            field -> "socialLinks".equals(field)
+                ? java.util.stream.Stream.of("github", "linkedin")
+                : java.util.stream.Stream.of(field)
         ).filter(field -> known.containsKey(field) || CUSTOM_FIELD.matcher(field).matches()).distinct().toList();
     }
 
     private static Map<String, String> wordFields(
         Map<String, Object> data) {
         var fields = fieldsFor(data);
+        fields.put(
+            "socialLinks",
+            socialLinks(fields).stream().map(link -> link.attr("href"))
+                .collect(java.util.stream.Collectors.joining("  "))
+        );
         String name = fields.get("fullName").strip();
         int split = name.lastIndexOf(' ');
         fields.put("nameLine1", split < 0 ? name : name.substring(0, split).stripTrailing());
@@ -315,15 +327,15 @@ public final class ResumeWordDocument {
         fields
             .put("dateOfBirth", birthDate.isBlank() ? text(object(data.get("frontend_fields")).get("dob")) : birthDate);
         fields.put("professionalSummary", text(data.get("summary")));
-        fields.put(
-            "skills",
-            String.join(
-                ", ",
-                array(data.get("skills")).stream()
-                    .map(item -> item instanceof String value ? value : text(object(item).get("name")))
-                    .filter(name -> !name.isBlank()).toList()
-            )
-        );
+        fields.put("skills", array(data.get("skills")).stream().map(item -> {
+            var row = object(item);
+            String name = item instanceof String value ? value.strip() : text(row.get("name")).strip();
+            if (row.get("group_members") instanceof List<?> members) {
+                return name + members.stream().map(member -> "\n    • " + member)
+                    .collect(java.util.stream.Collectors.joining());
+            }
+            return name.isEmpty() ? "" : "• " + name;
+        }).filter(name -> !name.isEmpty()).collect(java.util.stream.Collectors.joining("\n")));
         fields.put(
             "experiences",
             section(data, "experience", "job_title", "company_name", "start_date", "end_date", "description")
@@ -430,6 +442,10 @@ public final class ResumeWordDocument {
     private static void fillParagraph(
         XWPFParagraph paragraph,
         Map<String, String> fields) {
+        if (paragraph.getText().strip().matches("\\{\\{\\s*socialLinks\\s*}}")) {
+            fillSocialLinks(paragraph, fields);
+            return;
+        }
         List<CTText> nodes = paragraph.getRuns().stream().flatMap(run -> run.getCTR().getTList().stream()).toList();
         var original = new StringBuilder();
         int[] offsets = new int[nodes.size()];
@@ -449,7 +465,10 @@ public final class ResumeWordDocument {
             CTText end = nodes.get(last);
             String prefix = start.getStringValue().substring(0, match.start() - offsets[first]);
             String suffix = end.getStringValue().substring(match.end() - offsets[last]);
-            String value = fields.getOrDefault(canonicalField(match.group(1)), "");
+            String field = canonicalField(match.group(1));
+            String value = fields.getOrDefault(field, "");
+            value =
+                reuseFirstSkillBullet(field, value, original.substring(0, match.start()), paragraph.getNumID() != null);
             String replacement = prefix + value + (start == end ? suffix : "");
             writeLines(start, replacement);
             if (start != end) {
@@ -459,6 +478,58 @@ public final class ResumeWordDocument {
                 end.setStringValue(suffix);
             }
         }
+    }
+
+    private static List<org.jsoup.nodes.Element> socialLinks(
+        Map<String, String> fields) {
+        return List.of("github", "linkedin").stream()
+            .map(provider -> ResumeSocialIcons.link(provider, fields.getOrDefault(provider, "")))
+            .filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static void fillSocialLinks(
+        XWPFParagraph paragraph,
+        Map<String, String> fields) {
+        var runs = paragraph.getRuns();
+        var style = runs.isEmpty() ? null : runs.getFirst().getCTR().getRPr();
+        if (style != null) {
+            style = (org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPr) style.copy();
+        }
+        for (int index = runs.size() - 1; index >= 0; index--) {
+            paragraph.removeRun(index);
+        }
+        boolean first = true;
+        for (var link : socialLinks(fields)) {
+            if (!first) {
+                paragraph.createRun().setText("  ");
+            }
+            first = false;
+            var run = paragraph.createHyperlinkRun(link.attr("href"));
+            if (style != null) {
+                run.getCTR().setRPr(style);
+            }
+            String provider = link.attr("data-cv-social");
+            try (var image = ResumeWordDocument.class.getResourceAsStream("/resume-icons/" + provider + ".png")) {
+                if (image != null) {
+                    run.addPicture(image, PictureType.PNG, provider + ".png", Units.toEMU(10), Units.toEMU(10));
+                }
+            } catch (IOException | InvalidFormatException error) {
+                throw ApiException.badRequest("Could not insert the social link icon");
+            }
+            run.setText(" " + link.text());
+        }
+    }
+
+    static String reuseFirstSkillBullet(
+        String field,
+        String value,
+        String prefix,
+        boolean nativeBullet) {
+        if ("skills".equals(field) && value.startsWith("• ")
+            && (prefix.matches("\\s*[•·▪◦●‣-]\\s*") || nativeBullet && prefix.isBlank())) {
+            return value.substring(2);
+        }
+        return value;
     }
 
     private static int nodeAt(

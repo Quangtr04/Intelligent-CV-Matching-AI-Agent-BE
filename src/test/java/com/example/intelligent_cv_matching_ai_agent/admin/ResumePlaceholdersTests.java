@@ -12,6 +12,30 @@ import static org.junit.jupiter.api.Assertions.*;
 class ResumePlaceholdersTests {
 
     @Test
+    void socialIconsFollowEachValidLinkWithoutDuplicatingExplicitSlots() {
+        String template = """
+            <h1>{{fullName}}</h1><p data-cv-field="contact"></p><p>{{github}}</p>
+            """;
+        for (var links : List.of(
+            Map.of("github", "github.com/minh"),
+            Map.of("linkedin", "https://www.linkedin.com/in/minh"),
+            Map.of("github", "github.com/minh", "linkedin", "https://www.linkedin.com/in/minh"),
+            Map.<String, String>of()
+        )) {
+            var data = Map.of("full_name", "Minh", "frontend_fields", links);
+            var result = Jsoup.parse(ResumePdfHtml.preview(Map.of("structured_data", data), template, "").html());
+            var icons = result.select("a[data-cv-social]");
+            assertEquals(links.keySet(), new java.util.HashSet<>(icons.eachAttr("data-cv-social")));
+            assertEquals(links.size(), icons.size());
+            assertEquals(links.size(), icons.select("svg path").size());
+        }
+        var invalid =
+            Map.of("full_name", "Minh", "frontend_fields", Map.of("github", "https://github.com.evil.test/me"));
+        var rendered = Jsoup.parse(ResumePdfHtml.preview(Map.of("structured_data", invalid), template, "").html());
+        assertTrue(rendered.select("a[data-cv-social]").isEmpty());
+    }
+
+    @Test
     void extractsUniqueMetadataInSourceOrderAndRendersMultipleRecords() {
         String html = """
             <main>

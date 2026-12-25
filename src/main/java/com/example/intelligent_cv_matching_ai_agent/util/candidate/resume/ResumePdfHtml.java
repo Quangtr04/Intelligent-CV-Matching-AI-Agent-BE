@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeData;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeSocialIcons;
 import tools.jackson.databind.ObjectMapper;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -29,10 +30,8 @@ public final class ResumePdfHtml {
         var template = ResumePlaceholders.compile(html);
         String combined = ResumeTemplateHtml.withCss(template.html(), css);
         String rendered = ResumePlaceholders.dynamic(combined)
-            ? ResumePlaceholders.render(
-                new ResumePlaceholders.Template(combined, template.placeholders()),
-                object(resume.get("structured_data"))
-            )
+            ? ResumePlaceholders
+                .render(new ResumePlaceholders.Template(combined, template.placeholders()), displayData(resume))
             : combined;
         return new ResumeTemplatePreviewResponse(renderDocument(resume, rendered), template.placeholders());
     }
@@ -87,7 +86,16 @@ public final class ResumePdfHtml {
             Map.entry("certifications", List.of(Map.of("name", "Cloud Fundamentals", "issuer", "Example Academy"))),
             Map.entry(
                 "frontend_fields",
-                Map.of("dob", "2000-01-01", "languages", List.of(Map.of("name", "English", "level", "B2")))
+                Map.of(
+                    "dob",
+                    "2000-01-01",
+                    "languages",
+                    List.of(Map.of("name", "English", "level", "B2")),
+                    "github",
+                    "https://github.com/example",
+                    "linkedin",
+                    "https://www.linkedin.com/in/example"
+                )
             )
         );
     }
@@ -107,8 +115,7 @@ public final class ResumePdfHtml {
         if (template == null || template.isBlank()) {
             html = defaultTemplate("en".equals(resume.get("language")));
         } else if (ResumePlaceholders.dynamic(template)) {
-            html =
-                ResumePlaceholders.render(ResumePlaceholders.compile(template), object(resume.get("structured_data")));
+            html = ResumePlaceholders.render(ResumePlaceholders.compile(template), displayData(resume));
         } else {
             html = ResumeTemplateHtml.normalize(template);
         }
@@ -132,6 +139,16 @@ public final class ResumePdfHtml {
         document.title(text(resume, "title"));
         if (document.selectFirst("[data-cv-field], [data-cv-section]") != null)
             bindLegacySlots(document, resume);
+        Map<String, Object> presentation = object(object(resume.get("structured_data")).get("frontend_fields"));
+        for (String provider : List.of("linkedin", "github")) {
+            var slots = document.select("[data-cv-field=" + provider + "], .cv-social-slot-" + provider);
+            var link = ResumeSocialIcons.link(provider, text(presentation, provider));
+            if (link == null) {
+                slots.remove();
+            } else {
+                slots.forEach(slot -> slot.empty().appendChild(link.clone()));
+            }
+        }
         document.head().appendElement("style").text("""
             @page { size: A4; margin: 12mm; }
             @media print { html, body { width: auto !important; min-height: 0 !important; }
@@ -147,10 +164,16 @@ public final class ResumePdfHtml {
         return "<!DOCTYPE html>\n" + document.outerHtml();
     }
 
+    private static Map<String, Object> displayData(
+        Map<String, Object> resume) {
+        return ResumeData
+            .withSkillGroupLabels(object(resume.get("structured_data")), "en".equals(resume.get("language")));
+    }
+
     private static void bindLegacySlots(
         Document document,
         Map<String, Object> resume) {
-        Map<String, Object> data = object(resume.get("structured_data"));
+        Map<String, Object> data = displayData(resume);
         boolean english = "en".equals(resume.get("language"));
         setField(document, "fullName", text(data, "full_name"));
         setField(document, "headline", text(data, "position"));
@@ -169,11 +192,26 @@ public final class ResumePdfHtml {
             text(data, "phone"),
             dobSlots.isEmpty() ? dob : "",
             text(data, "location"),
-            text(presentation, "website"),
-            text(presentation, "linkedin"),
-            text(presentation, "github")
+            text(presentation, "website")
         ).filter(value -> !value.isBlank()).collect(java.util.stream.Collectors.joining(" | "));
-        setField(document, "contact", contact);
+        document.select("[data-cv-field=contact]").forEach(slot -> {
+            slot.text(contact);
+            for (String provider : List.of("linkedin", "github")) {
+                if (document.selectFirst("[data-cv-field=" + provider + "], .cv-social-slot-" + provider) != null) {
+                    continue;
+                }
+                var link = ResumeSocialIcons.link(provider, text(presentation, provider));
+                if (link != null) {
+                    if (!slot.text().isBlank()) {
+                        slot.appendText(" | ");
+                    }
+                    slot.appendChild(link);
+                }
+            }
+            if (slot.text().isBlank()) {
+                slot.remove();
+            }
+        });
         setPhoto(document, text(presentation, "avatarUrl"), text(data, "full_name"));
         for (String section : List.of("summary", "experience", "education", "skills", "projects", "certifications")) {
             Element content = new Element("div");
@@ -295,6 +333,10 @@ public final class ResumePdfHtml {
         String heading = headings.stream().map(key -> text(row, key)).filter(value -> !value.isBlank())
             .collect(java.util.stream.Collectors.joining(" - "));
         entry.appendElement("div").addClass("cv-entry-title").text(heading);
+        if (row.get("group_members") instanceof List<?> members) {
+            Element list = entry.appendElement("ul").addClass("cv-entry-items");
+            members.forEach(member -> list.appendElement("li").text(member.toString()));
+        }
         String from = text(row, section.equals("certifications") ? "display_date" : "display_start_date");
         if (from.isBlank()) {
             from = text(row, section.equals("certifications") ? "issue_date" : "start_date");

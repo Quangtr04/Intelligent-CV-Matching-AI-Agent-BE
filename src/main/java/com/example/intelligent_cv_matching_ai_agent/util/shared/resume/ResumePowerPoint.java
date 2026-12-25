@@ -669,6 +669,13 @@ public final class ResumePowerPoint {
                     || CUSTOM_FIELD.matcher(match.group(1).strip()).matches()
             ).toList();
         for (var match : matches.reversed()) {
+            String field = match.group(1).strip();
+            String replacement = ResumeWordDocument.reuseFirstSkillBullet(
+                field,
+                fields.getOrDefault(field, ""),
+                content.substring(0, match.start()),
+                paragraph.isBullet()
+            );
             int position = 0;
             for (var run : runs) {
                 String value = run.getRawText();
@@ -676,9 +683,8 @@ public final class ResumePowerPoint {
                 if (position < match.end() && end > match.start()) {
                     int from = Math.max(0, match.start() - position);
                     int to = Math.min(value.length(), match.end() - position);
-                    String replacement =
-                        position <= match.start() ? fields.getOrDefault(match.group(1).strip(), "") : "";
-                    run.setText(value.substring(0, from) + replacement + value.substring(to));
+                    String inserted = position <= match.start() ? replacement : "";
+                    run.setText(value.substring(0, from) + inserted + value.substring(to));
                 }
                 position = end;
             }

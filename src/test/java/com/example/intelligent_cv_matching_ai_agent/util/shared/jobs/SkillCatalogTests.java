@@ -46,6 +46,23 @@ class SkillCatalogTests {
     }
 
     @Test
+    void consolidatesOfficeSkillsAndKnownSpellingVariants() {
+        var catalog = SkillCatalog.get();
+        for (String alias : List.of("Word", "Excel", "PowerPoint", "Microsoft documentation", "Office 365")) {
+            assertEquals("Microsoft", catalog.canonicalName(alias));
+        }
+        assertEquals(Set.of("Microsoft"), names("Microsoft Word, Excel and PowerPoint"));
+        assertEquals(Set.of("Microsoft"), names("Microsoft documentation"));
+        assertEquals(Set.of("Azure"), names("Experience with Microsoft Azure"));
+        assertEquals(Set.of("Documentation"), names("Documentation"));
+        assertFalse(names("A word in a sentence").contains("Microsoft"));
+        assertEquals("JavaScript", catalog.canonicalName("JavaScipt"));
+        assertEquals("Spring Boot", catalog.canonicalName("Java Spring Boot"));
+        assertEquals("Spring", catalog.canonicalName("Spring"));
+        assertEquals("REST API", catalog.canonicalName("RESTful API"));
+    }
+
+    @Test
     void loadsOnceAndExposesStableCanonicalIdsWithoutRelatedSkillExpansion() {
         var catalog = SkillCatalog.get();
         assertSame(catalog, SkillCatalog.get());

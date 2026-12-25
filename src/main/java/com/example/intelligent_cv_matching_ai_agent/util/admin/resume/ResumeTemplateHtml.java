@@ -73,7 +73,7 @@ public final class ResumeTemplateHtml {
         "code"
     );
 
-    private static final Set<String> FIELDS = Set.of("fullName", "headline", "contact");
+    private static final Set<String> FIELDS = Set.of("fullName", "headline", "contact", "github", "linkedin");
 
     private static final Set<String> SECTIONS =
         Set.of("summary", "experience", "education", "projects", "skills", "certifications");

@@ -313,6 +313,15 @@ public final class SkillCatalog {
         return key(canonicalName(name));
     }
 
+    public String consolidatedName(
+        String name) {
+        String canonical = canonicalName(name);
+        return switch (canonical) {
+            case "Microsoft", "JavaScript", "Spring Boot", "REST API" -> canonical;
+            default -> name;
+        };
+    }
+
     private static boolean token(
         char value) {
         return Character.isLetterOrDigit(value) || value == '_' || value == '+' || value == '#';

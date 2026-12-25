@@ -32,6 +32,8 @@ public final class ResumePlaceholders {
         new Field("phone", "Phone", "TEXT", false, "phone", Map.of()),
         new Field("address", "Address", "TEXT", false, "location", Map.of()),
         new Field("dateOfBirth", "Date of birth", "DATE", false, "dob", Map.of()),
+        new Field("github", "GitHub", "TEXT", false, "github", Map.of()),
+        new Field("linkedin", "LinkedIn", "TEXT", false, "linkedin", Map.of()),
         new Field("professionalSummary", "Professional summary", "TEXT", false, "summary", Map.of()),
         new Field("skills", "Skills", "ARRAY", false, "skills", Map.of("this", "name")),
         new Field(
@@ -233,8 +235,12 @@ public final class ResumePlaceholders {
                 }
             } else {
                 Field field = field(expression);
-                Map<String, Object> source = field.id.equals("dateOfBirth") ? presentation : data;
-                append(result, Entities.escape(scalar(source.get(field.path))));
+                if (field.id.equals("github") || field.id.equals("linkedin")) {
+                    append(result, "<span class=\"cv-social-slot-" + field.id + "\"></span>");
+                } else {
+                    Map<String, Object> source = field.id.equals("dateOfBirth") ? presentation : data;
+                    append(result, Entities.escape(scalar(source.get(field.path))));
+                }
             }
             cursor = matcher.end();
         }
@@ -254,7 +260,17 @@ public final class ResumePlaceholders {
             String property = expression(matcher.group(1));
             if (property.startsWith("this."))
                 property = property.substring(5);
-            append(result, Entities.escape(scalar(row.get(field.properties.get(property)))));
+            String path = field.properties.get(property);
+            append(result, Entities.escape(scalar(row.get(path))));
+            if ("skills".equals(field.id) && "name".equals(path)
+                && row.get("group_members") instanceof List<?> members) {
+                for (Object member : members) {
+                    append(
+                        result,
+                        "<br><span style=\"padding-inline-start: 1em\">• " + Entities.escape(scalar(member)) + "</span>"
+                    );
+                }
+            }
             cursor = matcher.end();
         }
         append(result, body.substring(cursor));
