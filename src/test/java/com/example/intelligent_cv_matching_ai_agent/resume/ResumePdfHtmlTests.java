@@ -172,7 +172,10 @@ class ResumePdfHtmlTests {
         assertTrue(html.contains("grid-template-columns: 1fr 2fr"));
         assertEquals("Nguyễn An", document.selectFirst("[data-cv-field=fullName]").text());
         assertEquals("Java Developer", document.selectFirst("[data-cv-field=headline]").text());
-        assertTrue(document.selectFirst("[data-cv-field=contact]").text().contains("github.com/an"));
+        var github = document.selectFirst("[data-cv-field=contact] a[data-cv-social=github]");
+        assertNotNull(github);
+        assertEquals("https://github.com/an", github.attr("href"));
+        assertNotNull(github.selectFirst("svg"));
         assertEquals("NA", document.selectFirst(".cv-avatar").text());
         assertEquals("Selected Experience", document.selectFirst("[data-cv-section=experience] h2").text());
         assertTrue(document.selectFirst("[data-cv-section=experience]").text().contains("Actual Employer"));

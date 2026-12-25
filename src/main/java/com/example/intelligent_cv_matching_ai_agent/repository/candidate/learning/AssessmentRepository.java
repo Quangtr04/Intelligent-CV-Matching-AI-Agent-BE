@@ -216,10 +216,16 @@ public class AssessmentRepository {
         String name,
         String slug) {
         return db.optional("SELECT id FROM skills WHERE lower(name)=lower(?) ORDER BY is_active DESC,id LIMIT 1", name)
-            .map(row -> (UUID) row.get("id"))
-            .orElseGet(() -> insertProfileSkill(name, slug).orElseGet(() -> insertProfileSkill(
-                name, "assessment-" + com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport.hash(name)
-            ).orElseThrow()));
+            .map(row -> (UUID) row.get("id")).orElseGet(
+                () -> insertProfileSkill(name, slug)
+                    .orElseGet(
+                        () -> insertProfileSkill(
+                            name,
+                            "assessment-"
+                                + com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport.hash(name)
+                        ).orElseThrow()
+                    )
+            );
     }
 
     private Optional<UUID> insertProfileSkill(

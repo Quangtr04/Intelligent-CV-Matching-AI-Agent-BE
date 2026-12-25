@@ -320,8 +320,10 @@ public class AssessmentService {
         UUID owner,
         Map<String, Object> snapshot,
         String expectedHash) {
+        var inputSnapshot = new LinkedHashMap<>(snapshot);
+        inputSnapshot.remove("question_levels");
         if (!owner.toString().equals(text(snapshot.get("owner_id"))) || expectedHash == null
-            || !expectedHash.equals(LearningInputContext.hash(snapshot))) {
+            || !expectedHash.equals(LearningInputContext.hash(inputSnapshot))) {
             throw ApiException
                 .conflict("The learning input snapshot is unavailable or invalid; start a new assessment");
         }
