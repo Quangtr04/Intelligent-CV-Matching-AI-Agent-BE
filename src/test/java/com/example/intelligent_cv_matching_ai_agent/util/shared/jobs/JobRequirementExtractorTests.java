@@ -10,6 +10,25 @@ import org.junit.jupiter.params.provider.CsvSource;
 class JobRequirementExtractorTests {
 
     @Test
+    void excludesIncidentalLeadershipAndRecruitmentMentions() {
+        String context = """
+            Business partnership: Be the data partner for our business team, mostly the Finance Director and leadership.
+            Our team is fluent in several languages and has unmatched recruitment capabilities to find experts.
+            """;
+        var extraction = JobRequirementExtractor.extract("", context, "");
+        assertFalse(
+            extraction.requirements().stream().flatMap(row -> row.skills().stream())
+                .anyMatch(skill -> Set.of("leadership", "recruitment").contains(skill.id()))
+        );
+
+        var explicit =
+            JobRequirementExtractor.extract("", "Required: leadership skills and recruitment experience", "");
+        var ids = explicit.requirements().stream().flatMap(row -> row.skills().stream())
+            .map(JobRequirementExtractor.Skill::id).toList();
+        assertTrue(ids.containsAll(Set.of("leadership", "recruitment")));
+    }
+
+    @Test
     void plusSeparatedListItemsDoNotLetOnePreferenceHideIndependentRequirements() {
         var result = JobRequirementExtractor
             .extract("", "Có kinh nghiệm Docker, Kubernetes + Ưu tiên Python + Required C++", "");
@@ -90,7 +109,7 @@ class JobRequirementExtractorTests {
             "Prepare financial reporting|Financial reporting",
             "Đánh giá rủi ro|Risk assessment",
             "Customer service experience|Customer service",
-            "Microsoft Excel|Excel",
+            "Microsoft Excel|Microsoft",
             "Postgres|PostgreSQL",
             "PowerBI|Power BI"}
     )
@@ -249,6 +268,6 @@ class JobRequirementExtractorTests {
         assertEquals(true, skills.get("Java"));
         assertEquals(false, skills.get("Docker"));
         assertEquals(false, skills.get("SQL"));
-        assertEquals(false, skills.get("Excel"));
+        assertEquals(false, skills.get("Microsoft"));
     }
 }

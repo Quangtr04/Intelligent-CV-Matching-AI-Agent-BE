@@ -22,6 +22,30 @@ class RecommendationScoresTests {
     }
 
     @Test
+    void prioritizesRequiredSkillsAndSupportsConfiguredWeights() {
+        var job = fields(
+            "job_title",
+            "Frontend Developer",
+            "skills",
+            List.of(
+                fields("name", "React.js", "required", false),
+                fields("name", "React", "required", true),
+                fields("name", "Docker", "required", false)
+            )
+        );
+        RecommendationScores.apply(job, candidate("Frontend Dev", Set.of("React")));
+        assertEquals(0.73, number(job.get("final_score"), -1), 0.000001);
+        assertEquals(1, job.get("priority_skill_total"));
+        assertEquals(1, job.get("non_priority_skill_total"));
+        RecommendationScores.apply(job, candidate("Frontend Dev", Set.of("Docker")));
+        assertEquals(0.37, number(job.get("final_score"), -1), 0.000001);
+        RecommendationScores
+            .apply(job, candidate("Frontend Dev", Set.of("React")), new RecommendationScores.Weights(80, 20, 60, 40));
+        assertEquals(0.68, number(job.get("final_score"), -1), 0.000001);
+        assertThrows(IllegalArgumentException.class, () -> new RecommendationScores.Weights(90, 20, 70, 30));
+    }
+
+    @Test
     void skillCoverageAndPositionDetermineScoreAndOrderBeforeTakingTopResults() {
         var candidate = candidate("Frontend Dev", Set.of("React", "Docker"));
         var lower = fields(

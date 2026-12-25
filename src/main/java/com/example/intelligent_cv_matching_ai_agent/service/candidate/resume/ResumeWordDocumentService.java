@@ -379,10 +379,11 @@ public class ResumeWordDocumentService {
         String language) {
         var custom =
             object(object(object(structured.get("frontend_fields")).get("powerPointFields")).get(template.toString()));
+        var display = ResumeData.withSkillGroupLabels(structured, "en".equals(language));
         if (isPowerPoint(source)) {
-            return ResumePowerPoint.fill(source, structured, custom);
+            return ResumePowerPoint.fill(source, display, custom);
         }
-        var wordData = new LinkedHashMap<>(structured);
+        var wordData = new LinkedHashMap<>(display);
         if (language != null && !language.isBlank()) {
             wordData.put("language", language);
         }

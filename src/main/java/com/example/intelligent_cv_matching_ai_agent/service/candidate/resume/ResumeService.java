@@ -732,7 +732,7 @@ public class ResumeService {
             } else {
                 name = row.get("name").toString();
                 name = catalog.resolve(name).filter(entry -> entry.type().equals("LANGUAGE"))
-                    .map(SkillCatalog.Skill::name).orElse(name);
+                    .map(SkillCatalog.Skill::name).orElse(catalog.consolidatedName(name));
                 skill = (UUID) db.readSkills(name, ResumeInput.skillSlug(name));
             }
             skillNames.add(catalog.comparisonKey(name));

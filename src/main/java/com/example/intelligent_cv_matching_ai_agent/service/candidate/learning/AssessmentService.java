@@ -13,6 +13,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentValidator;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentSkillLevels;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeInput;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.SkillNames;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.learning.AssessmentRequest;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.LearningInputContext;
@@ -317,8 +320,10 @@ public class AssessmentService {
         UUID owner,
         Map<String, Object> snapshot,
         String expectedHash) {
+        var inputSnapshot = new LinkedHashMap<>(snapshot);
+        inputSnapshot.remove("question_levels");
         if (!owner.toString().equals(text(snapshot.get("owner_id"))) || expectedHash == null
-            || !expectedHash.equals(LearningInputContext.hash(snapshot))) {
+            || !expectedHash.equals(LearningInputContext.hash(inputSnapshot))) {
             throw ApiException
                 .conflict("The learning input snapshot is unavailable or invalid; start a new assessment");
         }
@@ -354,7 +359,7 @@ public class AssessmentService {
         );
     }
 
-    private List<Map<String, Object>> pastedSkills(
+    List<Map<String, Object>> pastedSkills(
         String description) {
         String html = "<p>" + HtmlUtils.htmlEscape(description).replace("\n", "</p><p>") + "</p>";
         Map<String, Map<String, Object>> found = new LinkedHashMap<>();
@@ -444,6 +449,11 @@ public class AssessmentService {
         }
 
         int foundation = (int) questions.stream().filter(q -> number(object(q).get("part"), 0) == 1).count();
+        var snapshot = new LinkedHashMap<>(prepared.snapshot());
+        snapshot.put(
+            "question_levels",
+            questions.stream().map(question -> (int) number(object(question).get("assessment_level"), 0)).toList()
+        );
 
         UUID id = db.insertAssessmentSessions(
             fields(
@@ -458,7 +468,7 @@ public class AssessmentService {
                 "input_hash",
                 prepared.inputHash(),
                 "context_snapshot",
-                db.json(prepared.snapshot()),
+                db.json(snapshot),
                 "job_role_category_snapshot",
                 prepared.job().get("role_category"),
                 "part1_count",
@@ -600,10 +610,121 @@ public class AssessmentService {
         db.updateAssessmentAnswersByQuestionId(id);
 
         var scores = db.listAssessmentQuestionsByIsCorrect(id);
+        syncSkillLevels(id, user.id(), session, scores);
 
         db.updateAssessmentSessionsById(db.json(scores), id);
         db.updateRoadmapsByUserId(user.id(), session.get("market_job_id"));
 
+        return get(id);
+    }
+
+    private void syncSkillLevels(
+        UUID id,
+        UUID owner,
+        Map<String, Object> session,
+        List<Map<String, Object>> scores) {
+        var questions = db.scoredQuestionsForProfile(id);
+        var levels = AssessmentSkillLevels
+            .measure(questions, array(object(session.get("context_snapshot")).get("question_levels")));
+        if (levels.isEmpty()) {
+            return;
+        }
+        var current = db.profileSkillLevels(owner);
+        var profile = db.findCandidateProfilesByUserId2(owner).orElse(Map.of());
+        var frontend = object(object(profile.get("preferences_json")).get("frontend"));
+        var declaredLevels = array(frontend.get("detailedSkills"));
+        Map<String, UUID> updated = new HashMap<>();
+        for (var score : scores) {
+            String skill = text(score.get("skill"));
+            String key = SkillNames.normalize(skill);
+            Integer achieved = levels.get(key);
+            if (achieved == null) {
+                continue;
+            }
+            score.put("assessed_level", achieved);
+            if (achieved == 0) {
+                continue;
+            }
+            var matching = current.stream().filter(row -> key.equals(SkillNames.normalize(text(row.get("name")))))
+                .max(Comparator.comparingInt(row -> AssessmentSkillLevels.rank(text(row.get("proficiency_level")))));
+            int savedRank =
+                matching.map(row -> AssessmentSkillLevels.rank(text(row.get("proficiency_level")))).orElse(0);
+            int declaredRank = declaredLevels.stream().map(value -> object(value))
+                .filter(row -> key.equals(SkillNames.normalize(text(row.get("name")))))
+                .mapToInt(row -> AssessmentSkillLevels.rank(text(row.get("level")))).max().orElse(0);
+            if (Math.max(savedRank, declaredRank) > achieved) {
+                score.put("profile_status", "KEPT_HIGHER");
+                score.put("previous_profile_level", Math.max(savedRank, declaredRank));
+                matching.ifPresent(row -> score.put("profile_skill_id", text(row.get("id"))));
+                continue;
+            }
+            UUID skillId = updated.get(key);
+            if (skillId == null) {
+                skillId = matching.map(row -> uuid(row.get("id"))).orElseGet(
+                    () -> questions.stream()
+                        .filter(row -> key.equals(SkillNames.normalize(text(row.get("related_skill_name")))))
+                        .map(row -> row.get("related_skill_id")).filter(Objects::nonNull).map(value -> uuid(value))
+                        .findFirst().orElseGet(() -> {
+                            String canonical = SkillCatalog.get().canonicalName(skill);
+                            return db.ensureProfileSkill(canonical, ResumeInput.skillSlug(canonical));
+                        })
+                );
+                if (db.applyProfileSkillLevel(owner, skillId, AssessmentSkillLevels.level(achieved), achieved) == 0) {
+                    score.put("profile_status", "KEPT_HIGHER");
+                    continue;
+                }
+                updated.put(key, skillId);
+            }
+            score.put("profile_status", "APPLIED");
+            score.put("profile_skill_id", skillId.toString());
+            score.put("profile_level", AssessmentSkillLevels.level(achieved));
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> confirmLowerSkillLevel(
+        UUID id,
+        String skill) {
+        UUID owner = user.id();
+        var session = db.getAssessmentSessionsByIdForUpdate(id, owner);
+        if (!"completed".equals(session.get("status"))) {
+            throw ApiException.conflict("Complete the assessment first");
+        }
+        var scores = array(session.get("skill_scores")).stream().map(value -> object(value)).toList();
+        var score = scores.stream().filter(row -> skill.equals(text(row.get("skill")))).findFirst()
+            .orElseThrow(() -> ApiException.badRequest("Skill not found in assessment"));
+        if ("APPLIED".equals(score.get("profile_status"))) {
+            return get(id);
+        }
+        int level = (int) number(score.get("assessed_level"), 0);
+        int previous = (int) number(score.get("previous_profile_level"), 0);
+        if (!"KEPT_HIGHER".equals(score.get("profile_status")) || level < 1 || level >= previous) {
+            throw ApiException.conflict("No lower assessed level is available for confirmation");
+        }
+        String key = SkillNames.normalize(skill);
+        var current =
+            db.profileSkillLevels(owner).stream().filter(row -> key.equals(SkillNames.normalize(text(row.get("name")))))
+                .max(Comparator.comparingInt(row -> AssessmentSkillLevels.rank(text(row.get("proficiency_level")))));
+        var profile = db.findCandidateProfilesByUserId2(owner).orElse(Map.of());
+        var frontend = object(object(profile.get("preferences_json")).get("frontend"));
+        int declared = array(frontend.get("detailedSkills")).stream().map(value -> object(value))
+            .filter(row -> key.equals(SkillNames.normalize(text(row.get("name")))))
+            .mapToInt(row -> AssessmentSkillLevels.rank(text(row.get("level")))).max().orElse(0);
+        int saved = current.map(row -> AssessmentSkillLevels.rank(text(row.get("proficiency_level")))).orElse(0);
+        if (Math.max(saved, declared) != previous) {
+            throw ApiException.conflict("The skill level has changed since this assessment");
+        }
+        String canonical = SkillCatalog.get().canonicalName(skill);
+        UUID skillId = current.map(row -> uuid(row.get("id")))
+            .orElseGet(() -> db.ensureProfileSkill(canonical, ResumeInput.skillSlug(canonical)));
+        if (db.applyProfileSkillLevel(owner, skillId, AssessmentSkillLevels.level(level), previous) == 0) {
+            throw ApiException.conflict("The skill level has changed since this assessment");
+        }
+        score.put("profile_status", "APPLIED");
+        score.put("profile_skill_id", skillId.toString());
+        score.put("profile_level", AssessmentSkillLevels.level(level));
+        db.updateConfirmedSkillScores(id, db.json(scores));
+        db.updateRoadmapsByUserId(owner, session.get("market_job_id"));
         return get(id);
     }
 }

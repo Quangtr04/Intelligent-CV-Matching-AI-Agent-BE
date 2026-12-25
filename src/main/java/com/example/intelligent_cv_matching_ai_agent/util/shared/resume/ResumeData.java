@@ -21,6 +21,49 @@ public final class ResumeData {
     private ResumeData() {
     }
 
+    public static Map<String, Object> withSkillGroupLabels(
+        Map<String, Object> data,
+        boolean english) {
+        Map<String, String> categories = new HashMap<>();
+        var presentation = object(data.get("frontend_fields"));
+        for (Object value : array(presentation.get("detailedSkills"))) {
+            var skill = object(value);
+            if (skill.get("name") instanceof String name && skill.get("category") instanceof String category) {
+                categories.put(name, category);
+            }
+        }
+        if (categories.isEmpty())
+            return data;
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        List<Object> entries = new ArrayList<>();
+        for (Object value : array(data.get("skills"))) {
+            Object name = object(value).get("name");
+            String category = name instanceof String skill ? categories.getOrDefault(skill, "") : "";
+            switch (category) {
+                case "soft", "technical", "tool" ->
+                    groups.computeIfAbsent(category, key -> new ArrayList<>()).add((String) name);
+                default -> entries.add(value);
+            }
+        }
+        if (groups.isEmpty())
+            return data;
+        groups.forEach(
+            (
+                category,
+                skills) -> {
+                String label = switch (category) {
+                    case "soft" -> english ? "Soft skills" : "Kỹ năng mềm";
+                    case "technical" -> english ? "Technical skills" : "Kỹ năng chuyên môn";
+                    default -> english ? "Tools" : "Công cụ";
+                };
+                entries.add(Map.of("name", label + ":", "group_members", List.copyOf(skills)));
+            }
+        );
+        Map<String, Object> display = new LinkedHashMap<>(data);
+        display.put("skills", entries);
+        return display;
+    }
+
     public static List<String> languageSkillNames(
         Map<String, Object> data) {
         SkillCatalog catalog = SkillCatalog.get();

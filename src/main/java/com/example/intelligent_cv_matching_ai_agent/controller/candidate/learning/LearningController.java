@@ -64,6 +64,15 @@ public class LearningController {
         return service.submit(id);
     }
 
+    @PostMapping("/assessments/{id}/profile-skill")
+    public Map<String, Object> confirmLowerSkillLevel(
+        @PathVariable
+        UUID id,
+        @RequestParam
+        String skill) {
+        return service.confirmLowerSkillLevel(id, skill);
+    }
+
     @PostMapping("/roadmaps")
     public Map<String, Object> createRoadmap(
         @Valid

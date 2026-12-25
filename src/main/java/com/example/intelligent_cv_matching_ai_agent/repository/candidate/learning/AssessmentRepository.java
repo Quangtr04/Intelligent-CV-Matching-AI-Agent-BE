@@ -196,6 +196,76 @@ public class AssessmentRepository {
         );
     }
 
+    public List<Map<String, Object>> scoredQuestionsForProfile(
+        UUID sessionId) {
+        return db.list(
+            "SELECT q.sequence_order,q.part,q.related_skill_name,q.related_skill_id,"
+                + "COALESCE(a.is_correct,false) AS correct FROM assessment_questions q LEFT JOIN assessment_answers a"
+                + " ON a.question_id=q.id AND a.session_id=q.session_id WHERE q.session_id=? ORDER BY q.sequence_order",
+            sessionId
+        );
+    }
+
+    public void updateConfirmedSkillScores(
+        UUID sessionId,
+        Object scores) {
+        db.update("UPDATE assessment_sessions SET skill_scores=? WHERE id=?", scores, sessionId);
+    }
+
+    public UUID ensureProfileSkill(
+        String name,
+        String slug) {
+        return db.optional("SELECT id FROM skills WHERE lower(name)=lower(?) ORDER BY is_active DESC,id LIMIT 1", name)
+            .map(row -> (UUID) row.get("id")).orElseGet(
+                () -> insertProfileSkill(name, slug)
+                    .orElseGet(
+                        () -> insertProfileSkill(
+                            name,
+                            "assessment-"
+                                + com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport.hash(name)
+                        ).orElseThrow()
+                    )
+            );
+    }
+
+    private Optional<UUID> insertProfileSkill(
+        String name,
+        String slug) {
+        return db.optional(
+            "INSERT INTO skills(name,slug) VALUES (?,?) ON CONFLICT(slug) DO UPDATE SET name=skills.name"
+                + " WHERE lower(skills.name)=lower(EXCLUDED.name) RETURNING id",
+            name,
+            slug
+        ).map(row -> (UUID) row.get("id"));
+    }
+
+    public List<Map<String, Object>> profileSkillLevels(
+        UUID owner) {
+        return db.list(
+            "SELECT s.id,s.name,p.proficiency_level FROM candidate_profile_skills p JOIN skills s ON s.id=p.skill_id"
+                + " WHERE p.user_id=?",
+            owner
+        );
+    }
+
+    public int applyProfileSkillLevel(
+        UUID owner,
+        UUID skill,
+        String level,
+        int rank) {
+        return db.update(
+            "INSERT INTO candidate_profile_skills(user_id,skill_id,proficiency_level) VALUES (?,?,?)"
+                + " ON CONFLICT(user_id,skill_id) DO UPDATE SET proficiency_level=EXCLUDED.proficiency_level"
+                + " WHERE CASE upper(candidate_profile_skills.proficiency_level)"
+                + " WHEN 'BEGINNER' THEN 1 WHEN 'INTERMEDIATE' THEN 2 WHEN 'ADVANCED' THEN 3 WHEN 'EXPERT' THEN 4"
+                + " ELSE 0 END <= ?",
+            owner,
+            skill,
+            level,
+            rank
+        );
+    }
+
     public int updateRoadmapsByUserId(
         Object... args) {
         return db.update(

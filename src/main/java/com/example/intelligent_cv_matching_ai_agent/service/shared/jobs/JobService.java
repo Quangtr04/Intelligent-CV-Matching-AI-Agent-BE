@@ -10,6 +10,7 @@ import com.example.intelligent_cv_matching_ai_agent.util.shared.FlowSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.JobNormalizer;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.JobEmbeddingSupport;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.JobSalaryParser;
+import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillRubric;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -54,7 +55,20 @@ public class JobService {
     }
 
     public List<Map<String, Object>> skills() {
-        return db.listSkillsByIsActive();
+        var catalog = SkillCatalog.get();
+        Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
+        for (var skill : db.listSkillsByIsActive()) {
+            String name = text(skill.get("name"));
+            String canonical = catalog.consolidatedName(name);
+            var displayed = new LinkedHashMap<>(skill);
+            displayed.put("name", canonical);
+            if (name.equals(canonical)) {
+                grouped.put(canonical, displayed);
+            } else {
+                grouped.putIfAbsent(canonical, displayed);
+            }
+        }
+        return List.copyOf(grouped.values());
     }
 
     public List<Map<String, Object>> jobs(

@@ -1698,14 +1698,30 @@
     },
     {
       "id": "excel",
-      "name": "Excel",
+      "name": "Microsoft",
       "domain": "GENERAL",
       "type": "TOOL",
       "aliases": [
+        "microsoft office",
+        "microsoft office 365",
+        "microsoft 365",
+        "ms office",
+        "office 365",
+        "word",
+        "microsoft word",
+        "ms word",
         "excel",
-        "microsoft excel"
+        "excell",
+        "microsoft excel",
+        "ms excel",
+        "powerpoint",
+        "power point",
+        "microsoft powerpoint",
+        "ms powerpoint",
+        "microsoft documentation",
+        "microsoft docs"
       ],
-      "ambiguousAliases": [],
+      "ambiguousAliases": ["microsoft", "word"],
       "contextPattern": "",
       "recognitionPatterns": [],
       "relatedSkills": [],
@@ -2456,6 +2472,8 @@
       "aliases": [
         "javascript",
         "java script",
+        "javascipt",
+        "javscript",
         "js"
       ],
       "ambiguousAliases": [],
@@ -4656,6 +4674,7 @@
       "type": "TECHNOLOGY",
       "aliases": [
         "spring boot",
+        "java spring boot",
         "springboot"
       ],
       "ambiguousAliases": [],

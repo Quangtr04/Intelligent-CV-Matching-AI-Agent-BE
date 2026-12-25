@@ -182,6 +182,10 @@ app:
       retry-seconds: ${JOB_EMBEDDING_RETRY_SECONDS}
   recommendation:
     cache-seconds: ${RECOMMENDATION_CACHE_SECONDS:600}
+    skill-percent: ${RECOMMENDATION_SKILL_PERCENT:90}
+    position-percent: ${RECOMMENDATION_POSITION_PERCENT:10}
+    priority-skill-percent: ${RECOMMENDATION_PRIORITY_SKILL_PERCENT:70}
+    non-priority-skill-percent: ${RECOMMENDATION_NON_PRIORITY_SKILL_PERCENT:30}
   ai:
     enabled: ${AI_ENABLED}
     provider: ${AI_PROVIDER:gemini}
