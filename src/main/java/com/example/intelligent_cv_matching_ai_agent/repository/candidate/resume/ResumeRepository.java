@@ -37,7 +37,10 @@ public class ResumeRepository {
         Object... args) {
         return db.list("""
             SELECT r.id,r.title,r.source,r.status,r.is_primary,r.language,r.file_name,r.file_url,
-                   r.created_at,r.updated_at,latest.ats_score
+                   r.created_at,r.updated_at,latest.ats_score,
+                   (EXISTS (SELECT 1 FROM resume_template_word_documents w WHERE w.template_id=r.template_id)
+                    OR COALESCE(r.original_file_url,'') LIKE ANY (ARRAY['%.docx','%.pdf','%.pptx']))
+                   AS has_word_document
             FROM resumes r
             LEFT JOIN LATERAL (
                 SELECT a.ats_score FROM resume_analyses a
