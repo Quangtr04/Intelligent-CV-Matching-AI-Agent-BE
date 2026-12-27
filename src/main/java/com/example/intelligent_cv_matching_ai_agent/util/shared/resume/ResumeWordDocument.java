@@ -98,6 +98,13 @@ public final class ResumeWordDocument {
         "Highlights"
     );
 
+    /**
+     * A short label such as "Địa chỉ: " right before a field, with the separator before it if any. When the field is
+     * empty the label is dropped too, so the CV does not show "Địa chỉ:" with nothing after it.
+     */
+    private static final Pattern EMPTY_LABEL =
+        Pattern.compile("(^\\s*|\\s*[|•·–-]\\s*)[\\p{L}\\p{M}][\\p{L}\\p{M} .]{0,30}:\\s*$");
+
     private static final Pattern SHORT_INDEXED = Pattern.compile("([xu])(10|[1-9])([A-Z][a-zA-Z]*)");
 
     private ResumeWordDocument() {
@@ -324,8 +331,10 @@ public final class ResumeWordDocument {
         fields.put("linkedin", text(presentation.get("linkedin")));
         fields.put("website", text(presentation.get("website")));
         String birthDate = text(data.get("dob"));
-        fields
-            .put("dateOfBirth", birthDate.isBlank() ? text(object(data.get("frontend_fields")).get("dob")) : birthDate);
+        fields.put(
+            "dateOfBirth",
+            dayMonthYear(birthDate.isBlank() ? text(object(data.get("frontend_fields")).get("dob")) : birthDate)
+        );
         fields.put("professionalSummary", text(data.get("summary")));
         fields.put("skills", array(data.get("skills")).stream().map(item -> {
             var row = object(item);
@@ -406,6 +415,14 @@ public final class ResumeWordDocument {
         return date.matches("\\d{4}-\\d{2}-\\d{2}") ? date.substring(5, 7) + "/" + date.substring(0, 4) : date;
     }
 
+    /** Shows an ISO birth date (yyyy-MM-dd) the way Vietnamese and English CVs write it: dd/MM/yyyy. */
+    static String dayMonthYear(
+        String date) {
+        return date.matches("\\d{4}-\\d{2}-\\d{2}")
+            ? date.substring(8, 10) + "/" + date.substring(5, 7) + "/" + date.substring(0, 4)
+            : date;
+    }
+
     private static String section(
         Map<String, Object> data,
         String name,
@@ -415,7 +432,7 @@ public final class ResumeWordDocument {
             Map<String, Object> row = object(item);
             var values = new ArrayList<String>();
             for (String key : keys) {
-                String value = text(row.get(key));
+                String value = key.endsWith("_date") ? displayDate(row, key) : text(row.get(key));
                 if (!value.isBlank()) {
                     values.add(value);
                 }
@@ -469,6 +486,15 @@ public final class ResumeWordDocument {
             String value = fields.getOrDefault(field, "");
             value =
                 reuseFirstSkillBullet(field, value, original.substring(0, match.start()), paragraph.getNumID() != null);
+            if (value.isBlank() && start == end) {
+                var label = EMPTY_LABEL.matcher(prefix);
+                if (label.find()) {
+                    prefix = prefix.substring(0, label.start());
+                    if (label.group(1).isBlank()) {
+                        suffix = suffix.replaceFirst("^\\s*[|•·–-]\\s*", "");
+                    }
+                }
+            }
             String replacement = prefix + value + (start == end ? suffix : "");
             writeLines(start, replacement);
             if (start != end) {

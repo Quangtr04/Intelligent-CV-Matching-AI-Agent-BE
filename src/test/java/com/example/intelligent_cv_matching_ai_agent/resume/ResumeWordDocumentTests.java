@@ -128,6 +128,30 @@ class ResumeWordDocumentTests {
     }
 
     @Test
+    void writesDatesAsCvsDoAndDropsLabelsOfEmptyFields() {
+        byte[] template = ResumeWordDocument.fromText(
+            "{{fullName}}\nNgày sinh: {{dateOfBirth}}   |   Địa chỉ: {{address}}\n"
+                + "Địa chỉ: {{address}}   |   Email: {{email}}\nĐịa chỉ: {{address}}\n{{experiences}}"
+        );
+        var data = Map.<String, Object>of(
+            "full_name",
+            "Minh",
+            "dob",
+            "2003-12-10",
+            "email",
+            "minh@example.com",
+            "experience",
+            List.of(
+                Map.of("job_title", "Dev", "company_name", "ABC", "start_date", "2023-01-01", "end_date", "2024-12-01")
+            )
+        );
+        assertEquals(
+            List.of("Minh", "Ngày sinh: 10/12/2003", "Email: minh@example.com", "", "Dev — ABC — 01/2023 — 12/2024"),
+            ResumeWordDocument.documentText(ResumeWordDocument.fill(template, data)).lines().toList()
+        );
+    }
+
+    @Test
     void fillsShortWordFieldsAndKeepsTheDateSeparator() throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var document = new XWPFDocument()) {
