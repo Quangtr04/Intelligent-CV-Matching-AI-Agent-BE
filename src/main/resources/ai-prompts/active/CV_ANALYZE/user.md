@@ -3,7 +3,7 @@ Schema note: the backend response schema stated earlier in this system message i
 Return ONE JSON object with exactly these top-level fields (the backend reads only these; anything else is discarded and the CV would show a score of 0):
 
 - content_score: number 0 to 100 (provisional content score).
-- ats_score: number 0 to 100 (how easily an ATS can read the CV text and structure).
+- ats_score: number 0 to 100, computed with the six-group EduNexus ATS rubric in the system message (earned points over the assessable weight, plus at most 2 certificate points, capped at 100). Never null.
 - summary: at most two short sentences.
 - strengths: array of short strings.
 - issues: array of short strings.
@@ -13,4 +13,4 @@ Return ONE JSON object with exactly these top-level fields (the backend reads on
 
 Each criterion object: {code, status, score, feedback, evidence}. status is ASSESSED, NOT_APPLICABLE or INSUFFICIENT_EVIDENCE. score is 0 to 100 when ASSESSED, otherwise null. evidence is an array of at most one or two exact short quotes from the CV ([] when none).
 
-Do not use groups, 23 criteria, base_score, final_score, provisional_score, earned_score or certificate bonuses. Do not compute overall totals; the server does. Return valid JSON only, without Markdown code fences.
+Use the six ATS groups only to compute ats_score; do not return groups, ATS criteria, base_score, final_score, provisional_score, earned_score or bonus fields. Do not compute content, writing or overall totals; the server does. Return valid JSON only, without Markdown code fences.
