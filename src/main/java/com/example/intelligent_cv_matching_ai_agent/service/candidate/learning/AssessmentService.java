@@ -644,10 +644,11 @@ public class AssessmentService {
                 var mappedSkill =
                     jobSkills.stream().filter(entry -> name.equals(entry.get("skill_name"))).findFirst().orElseThrow();
                 int level = (int) number(mapping.get("assessment_level"), 0);
-                mapping.put(
-                    "assessment_level",
-                    number(q.get("part"), 0) == 1 ? 1 : level >= 2 && level <= 4 ? level : null
-                );
+                Integer calibration = level >= 2 && level <= 4 ? level : null;
+                if (number(q.get("part"), 0) == 1) {
+                    calibration = 1;
+                }
+                mapping.put("assessment_level", calibration);
                 mapping.put("question_id", questionId);
                 mapping.put("skill_id", mappedSkill.get("skill_id"));
                 questionSkills.add(mapping);
