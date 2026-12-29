@@ -51,12 +51,13 @@ public final class AssessmentSkillLevels {
             (
                 key,
                 tiers) -> {
-                if (tiers[1][0] < 2) {
+                if (tiers[1][0] < AssessmentEvidence.MIN_DIRECT) {
                     return;
                 }
                 int achieved = 0;
                 for (int level = 1; level <= 4; level++) {
-                    if (tiers[level][0] < 2 || tiers[level][1] * 100 < 70 * tiers[level][0]) {
+                    if (tiers[level][0] < AssessmentEvidence.MIN_DIRECT
+                        || tiers[level][1] * 100 < AssessmentEvidence.PASS_PERCENT * tiers[level][0]) {
                         break;
                     }
                     achieved = level;

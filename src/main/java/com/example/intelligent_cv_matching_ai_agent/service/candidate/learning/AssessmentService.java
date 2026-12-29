@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.*;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentValidator;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentEvidence;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.HybridAssessmentValidator;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentSkillLevels;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeInput;
@@ -91,7 +93,49 @@ public class AssessmentService {
             );
         }
 
+        boolean completed = "completed".equals(session.get("status"));
+        if ((completed || Boolean.TRUE.equals(snapshot.get("hybrid_assessment")))
+            && !array(snapshot.get("jd_skills")).isEmpty()) {
+            List<?> skills = array(snapshot.get("assessment_skills"));
+            if (skills.isEmpty()) {
+                skills = array(snapshot.get("jd_skills"));
+            }
+            var evidence = db.assessmentEvidence(id);
+            session.put("skill_coverage", AssessmentEvidence.coverage(skills, evidence));
+            if (completed) {
+                session.put("skill_evidence", AssessmentEvidence.report(skills, evidence));
+            }
+        }
+
         return session;
+    }
+
+    public Map<String, Object> budget(
+        AssessmentRequest request) {
+        user.requireRole("CANDIDATE");
+        UUID owner = user.id();
+        var prepared = request.questionCount() == null
+            ? prepareForOwner(owner, request, AssessmentQuestionCount.DEFAULT)
+            : prepareForOwner(owner, request);
+        var skills = AssessmentEvidence.skills(
+            prepared.skills(),
+            array(prepared.input().get("jd_requirements")).stream().map(value -> object(value)).toList(),
+            prepared.input().get("jd_skill_proficiency")
+        );
+        int count = AssessmentQuestionCount.from(prepared.input());
+        int foundation = AssessmentQuestionCount.foundation(prepared.input());
+        if (request.questionCount() == null) {
+            if (request.foundationQuestionCount() != null) {
+                throw ApiException.badRequest("Choose the total question count when setting the foundation count");
+            }
+            var recommendation = AssessmentEvidence.budget(skills, count, foundation);
+            count = Math.min(
+                AssessmentQuestionCount.MAXIMUM,
+                ((Number) recommendation.get("recommended_question_count")).intValue()
+            );
+            foundation = Math.min(count - 1, ((Number) recommendation.get("recommended_foundation_count")).intValue());
+        }
+        return AssessmentEvidence.budget(skills, count, foundation);
     }
 
     public Map<String, Object> create(
@@ -105,7 +149,8 @@ public class AssessmentService {
         user.requireRole("CANDIDATE");
         UUID owner = user.id();
         Prepared prepared = transactions.execute(status -> prepareForOwner(owner, request));
-        Map<String, Object> generated = ai.generate("ASSESSMENT_GENERATE", prepared.input());
+        Map<String, Object> generated =
+            hybrid(prepared) ? generate(prepared) : ai.generate("ASSESSMENT_GENERATE", prepared.input());
         return transactions.execute(status -> persist(prepared, generated));
     }
 
@@ -120,7 +165,15 @@ public class AssessmentService {
     public Prepared prepareForOwner(
         UUID owner,
         AssessmentRequest request) {
-        int count = ai.assessmentQuestionCount();
+        int count = request.questionCount() == null ? ai.assessmentQuestionCount() : request.questionCount();
+        if (request.questionCount() != null
+            && (count < AssessmentQuestionCount.MINIMUM || count > AssessmentQuestionCount.MAXIMUM)) {
+            throw ApiException.badRequest("Invalid question count");
+        }
+        if (request.foundationQuestionCount() != null && (request.questionCount() == null
+            || request.foundationQuestionCount() < 1 || request.foundationQuestionCount() >= count)) {
+            throw ApiException.badRequest("Foundation and practical sections each need at least one question");
+        }
         return prepareForOwner(
             owner,
             request,
@@ -300,8 +353,21 @@ public class AssessmentService {
             input.get("profile")
         );
         input.put(AssessmentQuestionCount.INPUT_KEY, questionCount);
-        if (questionCount != AssessmentQuestionCount.DEFAULT)
+        if (questionCount != AssessmentQuestionCount.DEFAULT) {
             snapshot.put(AssessmentQuestionCount.INPUT_KEY, questionCount);
+        }
+        if (request.questionCount() != null) {
+            int foundation = request.foundationQuestionCount() == null
+                ? AssessmentQuestionCount.foundation(questionCount)
+                : request.foundationQuestionCount();
+            var assessmentSkills =
+                AssessmentEvidence.skills(jobSkills, jdRequirements, input.get("jd_skill_proficiency"));
+            for (var context : List.of(snapshot, input)) {
+                context.put("hybrid_assessment", true);
+                context.put("foundation_question_count", foundation);
+                context.put("assessment_skills", assessmentSkills);
+            }
+        }
         return new Prepared(
             owner,
             jobId,
@@ -332,7 +398,16 @@ public class AssessmentService {
         String pasted = job == null ? text(object(snapshot.get("job")).get("raw_content")) : null;
         Prepared current = prepareForOwner(
             owner,
-            new AssessmentRequest(text(snapshot.get("target_job_title")), job, resume, pasted),
+            new AssessmentRequest(
+                text(snapshot.get("target_job_title")),
+                job,
+                resume,
+                pasted,
+                Boolean.TRUE.equals(snapshot.get("hybrid_assessment")) ? AssessmentQuestionCount.from(snapshot) : null,
+                Boolean.TRUE.equals(snapshot.get("hybrid_assessment"))
+                    ? AssessmentQuestionCount.foundation(snapshot)
+                    : null
+            ),
             AssessmentQuestionCount.from(snapshot)
         );
         if (!expectedHash.equals(current.inputHash())) {
@@ -418,7 +493,36 @@ public class AssessmentService {
 
     public Map<String, Object> generate(
         Prepared prepared) {
-        return ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", prepared.input());
+        if (!hybrid(prepared)) {
+            return ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", prepared.input());
+        }
+        try {
+            var generated = ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", prepared.input());
+            validateHybrid(prepared, generated);
+            return generated;
+        } catch (HybridAssessmentValidator.InvalidAssessment | AiService.InvalidAssessmentOutput invalid) {
+            var retryInput = new LinkedHashMap<>(prepared.input());
+            retryInput.put("validation_feedback", invalid.getMessage());
+            var retry = ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", retryInput);
+            validateHybrid(prepared, retry);
+            return retry;
+        }
+    }
+
+    private static boolean hybrid(
+        Prepared prepared) {
+        return Boolean.TRUE.equals(prepared.input().get("hybrid_assessment"));
+    }
+
+    private static List<Map<String, Object>> validateHybrid(
+        Prepared prepared,
+        Map<String, Object> generated) {
+        return HybridAssessmentValidator.validate(
+            array(generated.get("questions")),
+            prepared.input(),
+            AssessmentQuestionCount.from(prepared.input()),
+            AssessmentQuestionCount.foundation(prepared.input())
+        );
     }
 
     /** Caller supplies the short publication transaction; no model call is made here. */
@@ -428,18 +532,20 @@ public class AssessmentService {
         UUID owner = prepared.owner();
         UUID jobId = prepared.jobId();
         List<Map<String, Object>> jobSkills = prepared.skills();
-        List<?> questions = array(generated.get("questions"));
-        AssessmentValidator.validateQuestions(
-            questions,
-            jobSkills,
-            prepared.sources(),
-            AssessmentQuestionCount.from(prepared.input())
-        );
-        if (prepared.resumeId() != null) {
-            AssessmentValidator.validateCandidateEvidence(
+        List<?> questions = hybrid(prepared) ? validateHybrid(prepared, generated) : array(generated.get("questions"));
+        if (!hybrid(prepared)) {
+            AssessmentValidator.validateQuestions(
                 questions,
-                text(object(prepared.snapshot().get("resume")).get("canonical_text"))
+                jobSkills,
+                prepared.sources(),
+                AssessmentQuestionCount.from(prepared.input())
             );
+            if (prepared.resumeId() != null) {
+                AssessmentValidator.validateCandidateEvidence(
+                    questions,
+                    text(object(prepared.snapshot().get("resume")).get("canonical_text"))
+                );
+            }
         }
         restoreForOwner(owner, prepared.snapshot(), prepared.inputHash());
         if (jobId == null) {
@@ -480,6 +586,7 @@ public class AssessmentService {
             )
         );
 
+        List<Map<String, Object>> questionSkills = new ArrayList<>();
         int order = 1;
 
         for (Object raw : questions) {
@@ -491,7 +598,7 @@ public class AssessmentService {
                 ).findFirst().orElseThrow();
             String skill = text(jobSkill.get("skill_name"));
 
-            db.insertAssessmentQuestions(
+            UUID questionId = db.insertAssessmentQuestions(
                 fields(
                     "session_id",
                     id,
@@ -515,8 +622,39 @@ public class AssessmentService {
                     q.get("cv_evidence")
                 )
             );
+            List<?> mappings = hybrid(prepared)
+                ? array(q.get("related_skills"))
+                : List.of(
+                    fields(
+                        "skill_name",
+                        skill,
+                        "evidence_role",
+                        "PRIMARY",
+                        "assessment_level",
+                        number(q.get("assessment_level"), 0),
+                        "jd_evidence",
+                        q.get("jd_evidence"),
+                        "cv_evidence",
+                        q.get("cv_evidence")
+                    )
+                );
+            for (Object item : mappings) {
+                var mapping = new LinkedHashMap<>(object(item));
+                String name = text(mapping.get("skill_name"));
+                var mappedSkill =
+                    jobSkills.stream().filter(entry -> name.equals(entry.get("skill_name"))).findFirst().orElseThrow();
+                int level = (int) number(mapping.get("assessment_level"), 0);
+                mapping.put(
+                    "assessment_level",
+                    number(q.get("part"), 0) == 1 ? 1 : level >= 2 && level <= 4 ? level : null
+                );
+                mapping.put("question_id", questionId);
+                mapping.put("skill_id", mappedSkill.get("skill_id"));
+                questionSkills.add(mapping);
+            }
         }
 
+        db.insertQuestionSkills(questionSkills);
         return getForOwner(id, owner);
     }
 
@@ -624,8 +762,19 @@ public class AssessmentService {
         Map<String, Object> session,
         List<Map<String, Object>> scores) {
         var questions = db.scoredQuestionsForProfile(id);
-        var levels = AssessmentSkillLevels
-            .measure(questions, array(object(session.get("context_snapshot")).get("question_levels")));
+        var snapshot = object(session.get("context_snapshot"));
+        Map<String, Integer> levels;
+        if (Boolean.TRUE.equals(snapshot.get("hybrid_assessment"))) {
+            levels = new HashMap<>();
+            for (var result : AssessmentEvidence
+                .report(array(snapshot.get("assessment_skills")), db.assessmentEvidence(id))) {
+                if (result.get("confirmed_level") instanceof Integer level) {
+                    levels.put(SkillNames.normalize(text(result.get("skill_name"))), level);
+                }
+            }
+        } else {
+            levels = AssessmentSkillLevels.measure(questions, array(snapshot.get("question_levels")));
+        }
         if (levels.isEmpty()) {
             return;
         }
@@ -641,10 +790,10 @@ public class AssessmentService {
             if (achieved == null) {
                 continue;
             }
-            score.put("assessed_level", achieved);
             if (achieved == 0) {
                 continue;
             }
+            score.put("assessed_level", achieved);
             var matching = current.stream().filter(row -> key.equals(SkillNames.normalize(text(row.get("name")))))
                 .max(Comparator.comparingInt(row -> AssessmentSkillLevels.rank(text(row.get("proficiency_level")))));
             int savedRank =

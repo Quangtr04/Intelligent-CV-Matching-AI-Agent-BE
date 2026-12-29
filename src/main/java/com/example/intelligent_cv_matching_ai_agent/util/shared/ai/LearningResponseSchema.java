@@ -50,6 +50,16 @@ final class LearningResponseSchema {
             if (input.containsKey("resume")) {
                 fields.put("cv_evidence", textSchema(0, 250));
             }
+            if (Boolean.TRUE.equals(input.get("hybrid_assessment"))) {
+                Map<String, Object> mapping = new LinkedHashMap<>();
+                mapping.put("skill_name", fields.remove("related_skill_name"));
+                mapping.put("assessment_level", fields.remove("assessment_level"));
+                mapping.put("jd_evidence", fields.remove("jd_evidence"));
+                mapping.put("cv_evidence", textSchema(0, 250));
+                fields.remove("cv_evidence");
+                mapping.put("evidence_role", Map.of("type", "string", "enum", List.of("PRIMARY", "SECONDARY")));
+                fields.put("related_skills", arraySchema(objectSchema(mapping), 1, 3));
+            }
             Map<String, Object> question = objectSchema(fields);
             int count = AssessmentQuestionCount.from(input);
             return objectSchema(Map.of("questions", arraySchema(question, count, count)));

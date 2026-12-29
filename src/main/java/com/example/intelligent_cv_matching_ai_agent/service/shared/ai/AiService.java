@@ -54,6 +54,9 @@ public class AiService {
         PROVIDER, JSON, VALIDATION
     }
 
+    @Value("${app.assessment.packaged-prompt:false}")
+    private boolean packagedAssessmentPrompt;
+
     @Value("${app.jobs.skill-proficiency.input-cost-per-million:-1}")
     private java.math.BigDecimal proficiencyInputCost = java.math.BigDecimal.valueOf(-1);
 
@@ -448,8 +451,24 @@ public class AiService {
             Map<String, Object> custom = db.findAiPromptTemplatesByFeatureCode(promptFeature).orElse(Map.of());
             String system = (Objects.toString(custom.get("system_prompt"), "") + "\n\n"
                 + Objects.toString(custom.get("user_prompt_template"), "")).strip();
+            if (configuredAssessment && packagedAssessmentPrompt
+                && Boolean.TRUE.equals(input.get("hybrid_assessment"))) {
+                String root = "ai-prompts/active/ASSESSMENT_GENERATE/";
+                var systemResource = new org.springframework.core.io.ClassPathResource(root + "system.md");
+                var userResource = new org.springframework.core.io.ClassPathResource(root + "user.md");
+                system = systemResource.getContentAsString(java.nio.charset.StandardCharsets.UTF_8).strip() + "\n\n"
+                    + userResource.getContentAsString(java.nio.charset.StandardCharsets.UTF_8).strip();
+            }
             if (system.isEmpty())
                 throw new ApiException(503, "Configure and activate the " + promptFeature + " prompt in Admin");
+
+            if (configuredAssessment && Boolean.TRUE.equals(input.get("hybrid_assessment"))) {
+                system += "\nUse the supplied response_schema for hybrid mappings. "
+                    + "Put skill names, levels and evidence in related_skills only. "
+                    + "Give each question one PRIMARY skill and at most two SECONDARY skills. "
+                    + "Secondary skills must be technically necessary to answer the question. "
+                    + "Use assessment_skills in priority order for distinct PRIMARY coverage before repeating skills.";
+            }
 
             if (factOrder) {
                 system += """
@@ -505,8 +524,7 @@ public class AiService {
             payload.put("response_language", AiResponseData.requestedLanguage(input));
             payload.put("response_schema", schema);
             if (configuredAssessment) {
-                int count = AssessmentQuestionCount.from(input);
-                payload.put("foundation_question_count", AssessmentQuestionCount.foundation(count));
+                payload.put("foundation_question_count", AssessmentQuestionCount.foundation(input));
             }
             String userInput = mapper.writeValueAsString(payload);
             if (userInput.length() > 250_000)
@@ -664,6 +682,10 @@ public class AiService {
             }
             if ("CV_AI_SUPPORT".equals(feature) && phase == GenerationPhase.VALIDATION) {
                 throw new ApiException(502, "AI CV support returned an invalid proposal. Please try again.");
+            }
+            if (configuredAssessment && Boolean.TRUE.equals(input.get("hybrid_assessment"))
+                && (phase == GenerationPhase.JSON || phase == GenerationPhase.VALIDATION)) {
+                throw new InvalidAssessmentOutput();
             }
             ApiException providerFailure = providerFailure(ex);
             if (providerFailure != null) {
@@ -1044,6 +1066,13 @@ public class AiService {
             );
         }
         usageRecorder.record(fields);
+    }
+
+    public static final class InvalidAssessmentOutput extends ApiException {
+
+        private InvalidAssessmentOutput() {
+            super(502, "AI assessment response is invalid JSON or does not match its schema");
+        }
     }
 
 }
