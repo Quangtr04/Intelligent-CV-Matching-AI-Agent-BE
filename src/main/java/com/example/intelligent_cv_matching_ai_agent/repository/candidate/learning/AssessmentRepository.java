@@ -126,6 +126,30 @@ public class AssessmentRepository {
         return db.insert("assessment_questions", fields);
     }
 
+    public void insertQuestionSkills(
+        List<Map<String, Object>> mappings) {
+        db.update(
+            "INSERT INTO assessment_question_skills "
+                + "(question_id,skill_id,skill_name,assessment_level,evidence_role,jd_evidence,cv_evidence) "
+                + "SELECT question_id,skill_id,skill_name,assessment_level,evidence_role,jd_evidence,cv_evidence "
+                + "FROM jsonb_to_recordset(?::jsonb) AS mapping(question_id uuid,skill_id uuid,skill_name text,"
+                + "assessment_level smallint,evidence_role text,jd_evidence text,cv_evidence text)",
+            db.json(mappings)
+        );
+    }
+
+    public List<Map<String, Object>> assessmentEvidence(
+        UUID sessionId) {
+        return db.list(
+            "SELECT m.skill_name,m.assessment_level,m.evidence_role,"
+                + "(a.question_id IS NOT NULL) AS answered,coalesce(a.is_correct,false) AS correct "
+                + "FROM assessment_questions q JOIN assessment_question_skills m ON m.question_id=q.id "
+                + "LEFT JOIN assessment_answers a ON a.question_id=q.id AND a.session_id=q.session_id "
+                + "WHERE q.session_id=?",
+            sessionId
+        );
+    }
+
     public Map<String, Object> getAssessmentSessionsByIdForUpdate(
         Object... args) {
         return db.one("SELECT * FROM assessment_sessions WHERE id=? AND user_id=? FOR UPDATE", args);

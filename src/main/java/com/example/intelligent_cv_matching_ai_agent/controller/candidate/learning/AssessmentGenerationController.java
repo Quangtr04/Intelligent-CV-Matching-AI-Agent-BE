@@ -2,6 +2,7 @@ package com.example.intelligent_cv_matching_ai_agent.controller.candidate.learni
 
 import com.example.intelligent_cv_matching_ai_agent.dto.request.candidate.learning.AssessmentRequest;
 import com.example.intelligent_cv_matching_ai_agent.service.candidate.learning.AssessmentGenerationService;
+import com.example.intelligent_cv_matching_ai_agent.service.candidate.learning.AssessmentService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -21,9 +22,21 @@ public class AssessmentGenerationController {
 
     private final AssessmentGenerationService service;
 
+    private final AssessmentService assessments;
+
     public AssessmentGenerationController(
-        AssessmentGenerationService service) {
+        AssessmentGenerationService service,
+        AssessmentService assessments) {
         this.service = service;
+        this.assessments = assessments;
+    }
+
+    @PostMapping("/budget")
+    public Map<String, Object> budget(
+        @Valid
+        @RequestBody
+        AssessmentRequest input) {
+        return assessments.budget(input);
     }
 
     @PostMapping

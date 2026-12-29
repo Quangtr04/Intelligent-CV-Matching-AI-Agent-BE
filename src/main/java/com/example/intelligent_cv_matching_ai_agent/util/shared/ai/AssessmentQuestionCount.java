@@ -9,7 +9,7 @@ public final class AssessmentQuestionCount {
 
     public static final int MINIMUM = 2;
 
-    public static final int MAXIMUM = 20;
+    public static final int MAXIMUM = 80;
 
     public static final String INPUT_KEY = "question_count";
 
@@ -19,6 +19,11 @@ public final class AssessmentQuestionCount {
     public static int from(
         Map<String, Object> input) {
         return (int) number(input.get(INPUT_KEY), DEFAULT);
+    }
+
+    public static int foundation(
+        Map<String, Object> input) {
+        return (int) number(input.get("foundation_question_count"), foundation(from(input)));
     }
 
     public static int foundation(

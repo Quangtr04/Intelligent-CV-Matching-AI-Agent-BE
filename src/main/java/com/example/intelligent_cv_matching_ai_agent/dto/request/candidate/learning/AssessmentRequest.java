@@ -10,13 +10,26 @@ public record AssessmentRequest(
     UUID jobId,
     UUID resumeId,
     @Size(min = 30, max = 50000)
-    String jdText
+    String jdText,
+    @Min(2)
+    @Max(80)
+    Integer questionCount,
+    @Min(1)
+    Integer foundationQuestionCount
 ) {
 
     public AssessmentRequest(
         String targetJobTitle,
         UUID jobId) {
         this(targetJobTitle, jobId, null, null);
+    }
+
+    public AssessmentRequest(
+        String targetJobTitle,
+        UUID jobId,
+        UUID resumeId,
+        String jdText) {
+        this(targetJobTitle, jobId, resumeId, jdText, null, null);
     }
 
     @AssertTrue(message = "Select one stored JD or paste a JD with a target job title; CV is optional")
