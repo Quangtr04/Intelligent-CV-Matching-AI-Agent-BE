@@ -583,7 +583,9 @@ public class AiService {
 
             if (guestId == null) {
                 actor = requestedActor == null ? current.id() : requestedActor;
-                reservation = entitlement.reserve(actor, feature, budget);
+                if (!"ASSESSMENT_GENERATE".equals(feature)) {
+                    reservation = entitlement.reserve(actor, feature, budget);
+                }
             } else
                 guestReservation = guests.reserve(guestId, feature, budget, null);
 
