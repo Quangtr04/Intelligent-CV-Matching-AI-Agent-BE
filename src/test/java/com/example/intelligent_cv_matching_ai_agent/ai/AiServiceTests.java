@@ -1109,12 +1109,11 @@ class AiServiceTests {
         String adminTemplate = "Use exactly one question with multiple correct answers.";
         when(db.optional(contains("FROM ai_prompt_templates"), eq("ASSESSMENT_GENERATE")))
             .thenReturn(Optional.of(Map.of("system_prompt", adminSystem, "user_prompt_template", adminTemplate)));
-        UUID actor = UUID.randomUUID(), reservation = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
         ChatModel chat = mock(ChatModel.class);
         when(chats.getIfAvailable()).thenReturn(chat);
         when(chats.getObject()).thenReturn(chat);
         when(user.id()).thenReturn(actor);
-        when(entitlement.reserve(eq(actor), eq("ASSESSMENT_GENERATE"), anyInt())).thenReturn(reservation);
         List<Map<String, Object>> questions = new ArrayList<>();
         for (int index = 0; index < 9; index++)
             questions.add(
@@ -1161,7 +1160,7 @@ class AiServiceTests {
         );
         assertEquals("test-assessment", result.get("_model"));
         assertEquals(300, ((Map<?, ?>) result.get("_usage")).get("total_tokens"));
-        verify(entitlement).complete(reservation, 300);
+        verifyNoInteractions(entitlement);
         verify(recorder).record(
             argThat(
                 row -> "test-assessment".equals(row.get("model_name"))
@@ -1214,13 +1213,12 @@ class AiServiceTests {
     }
 
     @Test
-    void assessmentModelTimeoutIsReportedWithoutLeakingProviderTextOrLosingTheReservation() {
-        UUID actor = UUID.randomUUID(), reservation = UUID.randomUUID();
+    void assessmentModelTimeoutIsReportedWithoutLeakingProviderText() {
+        UUID actor = UUID.randomUUID();
         ChatModel chat = mock(ChatModel.class);
         when(chats.getIfAvailable()).thenReturn(chat);
         when(chats.getObject()).thenReturn(chat);
         when(user.id()).thenReturn(actor);
-        when(entitlement.reserve(eq(actor), eq("ASSESSMENT_GENERATE"), anyInt())).thenReturn(reservation);
         when(chat.call(any(Prompt.class))).thenThrow(
             new org.springframework.web.client.ResourceAccessException(
                 "sensitive provider body",
@@ -1236,7 +1234,7 @@ class AiServiceTests {
         assertTrue(failure.getMessage().contains("not automatically retried"));
         assertFalse(failure.getMessage().contains("sensitive"));
         verify(chat, times(1)).call(any(Prompt.class));
-        verify(entitlement).cancel(reservation);
+        verifyNoInteractions(entitlement);
         verify(recorder).record(argThat(row -> "AI model request timed out".equals(row.get("error_message"))));
     }
 
