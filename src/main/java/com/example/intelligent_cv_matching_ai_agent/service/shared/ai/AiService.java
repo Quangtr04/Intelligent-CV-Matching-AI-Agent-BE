@@ -801,7 +801,8 @@ public class AiService {
         String feature,
         Prompt prompt) {
         ChatModel model = "anthropic".equals(chatProvider) ? anthropicChatModels.getObject() : chatModels.getObject();
-        int retries = "ROADMAP_GENERATE".equals(feature) ? 2 : 0;
+        // Gemini answers "high demand" spikes with HTTP 503 before generating anything; long jobs retry briefly.
+        int retries = "ROADMAP_GENERATE".equals(feature) || "ASSESSMENT_GENERATE".equals(feature) ? 2 : 0;
         for (int attempt = 0;; attempt++) {
             try {
                 return model.call(prompt);
@@ -810,7 +811,8 @@ public class AiService {
                     throw failure;
                 long delayMs = (2000L << attempt) + ThreadLocalRandom.current().nextLong(500);
                 LOG.info(
-                    "Roadmap AI provider returned HTTP 503; retry {} of {} in {} ms",
+                    "AI provider returned HTTP 503 for {}; retry {} of {} in {} ms",
+                    feature,
                     attempt + 1,
                     retries,
                     delayMs
