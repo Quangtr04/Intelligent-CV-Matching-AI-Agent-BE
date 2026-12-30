@@ -21,6 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AssessmentGenerationService {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AssessmentGenerationService.class);
+
     private final AssessmentGenerationRepository db;
 
     private final AssessmentService assessments;
@@ -151,6 +153,8 @@ public class AssessmentGenerationService {
             });
         } catch (RuntimeException ex) {
             int http = ex instanceof ApiException api ? api.status() : 500;
+            // The stored message is generic, so the precise reason is only available in the log.
+            LOG.warn("Assessment generation {} failed: status={}, reason={}", id, http, ex.getMessage());
             String code = switch (http) {
                 case 400, 404, 409 -> "INPUT_UNAVAILABLE";
                 case 401, 403 -> "ACCOUNT_UNAVAILABLE";
