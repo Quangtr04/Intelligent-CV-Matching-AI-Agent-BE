@@ -9,6 +9,7 @@ import com.example.intelligent_cv_matching_ai_agent.service.guest.identity.Guest
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiResponseData;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.resume.ResumeTemplateBindings;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AssessmentQuestionCount;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentBatchPlan;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvAnalysisLanguage;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.AiRuntimeSettings;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.ai.CvSupportResponseSchema;
@@ -468,16 +469,15 @@ public class AiService {
                     + "Give each question one PRIMARY skill and at most two SECONDARY skills. "
                     + "Secondary skills must be technically necessary to answer the question. "
                     + "Use assessment_skills in priority order for distinct PRIMARY coverage before repeating skills.";
+                // Server-planned slots: these lines override count rules in the Admin prompt.
+                system += "\n\nServer plan (overrides any conflicting count rule above): return exactly "
+                    + "question_count questions; the first foundation_question_count are part 1 and the rest part 2 "
+                    + "(either part may be empty). The questions at the 1-based positions in "
+                    + "multiple_answer_question_numbers have two or three correct labels; every other question "
+                    + "has exactly one. Give every skill in required_primary_skills at least one question where it "
+                    + "is the PRIMARY skill. Never repeat or paraphrase a question in existing_question_texts.";
                 if (input.get("batch_plan") instanceof Map<?, ?>) {
-                    system += "\n\nThis request is one slice (batch_plan.batch_number of batch_plan.batch_count) "
-                        + "of a larger assessment. These slice rules override any conflicting count rule above. "
-                        + "Return exactly question_count questions: the first foundation_question_count are part 1 "
-                        + "and the rest are part 2; either part may be empty in this slice. "
-                        + "Exactly batch_plan.multiple_answer_question_count questions have two or three correct "
-                        + "labels, and all other questions have one. Give every skill in "
-                        + "batch_plan.required_primary_skills at least one question where it is the PRIMARY skill, "
-                        + "then use any remaining slots for depth on mandatory skills. Never repeat or paraphrase "
-                        + "a question in existing_question_texts.";
+                    system += " This request is one slice of a larger assessment; generate only this slice.";
                 }
             }
 
@@ -536,6 +536,15 @@ public class AiService {
             payload.put("response_schema", schema);
             if (configuredAssessment) {
                 payload.put("foundation_question_count", AssessmentQuestionCount.foundation(input));
+                if (Boolean.TRUE.equals(input.get("hybrid_assessment"))) {
+                    payload.put("multiple_answer_question_numbers", AssessmentBatchPlan.multipleAnswerPositions(input));
+                    payload.put(
+                        "required_primary_skills",
+                        input.get("batch_plan") instanceof Map<?, ?> plan
+                            ? plan.get("required_primary_skills")
+                            : AssessmentBatchPlan.requiredPrimarySkills(input)
+                    );
+                }
             }
             String userInput = mapper.writeValueAsString(payload);
             if (userInput.length() > 250_000)
@@ -543,7 +552,11 @@ public class AiService {
 
             String responseSchema = "CV_AI_SUPPORT".equals(feature) || "CV_TEMPLATE_BINDINGS".equals(feature)
                 ? mapper.writeValueAsString(AiResponseData.outputFormat(feature, templateBindings ? payload : input))
-                : null;
+                : configuredAssessment && Boolean.TRUE.equals(input.get("hybrid_assessment"))
+                    // Constrained decoding keeps long question sets valid JSON. Gemini rejects length bounds as
+                    // "too many states", so the provider copy omits them; the backend validator still checks them.
+                    ? mapper.writeValueAsString(withoutLengthBounds(AiResponseData.outputFormat(feature, input)))
+                    : null;
             Prompt prompt = new Prompt(
                 List.of(new SystemMessage(system), new UserMessage(userInput)),
                 chatOptions(
@@ -612,7 +625,8 @@ public class AiService {
                 throw new IllegalArgumentException("Model output is empty or too large");
 
             phase = GenerationPhase.JSON;
-            Map<String, Object> result = mapper.readValue(output, Map.class);
+            Map<String, Object> result =
+                configuredAssessment ? lenientJson(output) : mapper.readValue(output, Map.class);
             phase = GenerationPhase.VALIDATION;
             if (validateOutput) {
                 AiResponseData.validate(promptFeature.equals("APPLICATION_REVIEW") ? feature : promptFeature, result);
@@ -797,12 +811,66 @@ public class AiService {
         }
     }
 
+    private static Object withoutLengthBounds(
+        Object schema) {
+        if (schema instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            map.forEach(
+                (
+                    key,
+                    value) -> {
+                    if (!List.of("minLength", "maxLength", "minItems", "maxItems").contains(key.toString())) {
+                        copy.put(key.toString(), withoutLengthBounds(value));
+                    }
+                }
+            );
+            return copy;
+        }
+        if (schema instanceof List<?> list) {
+            return list.stream().map(AiService::withoutLengthBounds).toList();
+        }
+        return schema;
+    }
+
+    /** Accepts a JSON object wrapped in a Markdown fence or short prose, which models sometimes add. */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> lenientJson(
+        String output) {
+        try {
+            return mapper.readValue(output, Map.class);
+        } catch (RuntimeException direct) {
+            int start = output.indexOf('{');
+            int end = output.lastIndexOf('}');
+            if (start < 0 || end <= start) {
+                LOG.warn("AI JSON output could not be parsed: length={}, start={}", output.length(), sample(output));
+                throw direct;
+            }
+            try {
+                return mapper.readValue(output.substring(start, end + 1), Map.class);
+            } catch (RuntimeException wrapped) {
+                LOG.warn(
+                    "AI JSON output could not be parsed: length={}, error={}, start={}, end={}",
+                    output.length(),
+                    wrapped.getMessage(),
+                    sample(output),
+                    sample(output.substring(Math.max(0, output.length() - 300)))
+                );
+                throw direct;
+            }
+        }
+    }
+
+    private static String sample(
+        String value) {
+        return value.substring(0, Math.min(value.length(), 300)).replaceAll("\\s+", " ");
+    }
+
     private ChatResponse callChat(
         String feature,
         Prompt prompt) {
         ChatModel model = "anthropic".equals(chatProvider) ? anthropicChatModels.getObject() : chatModels.getObject();
         // Gemini answers "high demand" spikes with HTTP 503 before generating anything; long jobs retry briefly.
-        int retries = "ROADMAP_GENERATE".equals(feature) || "ASSESSMENT_GENERATE".equals(feature) ? 2 : 0;
+        int retries = "ROADMAP_GENERATE".equals(feature) ? 2 : "ASSESSMENT_GENERATE".equals(feature) ? 3 : 0;
         for (int attempt = 0;; attempt++) {
             try {
                 return model.call(prompt);

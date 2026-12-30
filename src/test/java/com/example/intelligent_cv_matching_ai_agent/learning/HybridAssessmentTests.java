@@ -100,15 +100,36 @@ class HybridAssessmentTests {
     }
 
     @Test
-    void rejectsDuplicateUnsupportedMissingOrMultiplePrimaryAndInvalidEvidence() {
-        assertInvalid(List.of(mapping("Java", 1, "PRIMARY"), mapping("Java", 1, "SECONDARY")));
+    void rejectsUnsupportedOrMissingPrimary() {
         assertInvalid(List.of(mapping("Docker", 1, "PRIMARY")));
         assertInvalid(List.of(mapping("Java", 1, "SECONDARY")));
-        assertInvalid(List.of(mapping("Java", 1, "PRIMARY"), mapping("PostgreSQL", 1, "PRIMARY")));
-        assertInvalid(List.of(mapping("Java", 2, "PRIMARY")));
+    }
+
+    @Test
+    void repairsFixableMappingsInsteadOfDiscardingTheWholeSet() {
+        var duplicate = validate(
+            List.of(mapping("Java", 1, "PRIMARY"), mapping("Java", 1, "SECONDARY"), mapping("Docker", 1, "SECONDARY")),
+            List.of(mapping("PostgreSQL", 2, "PRIMARY"))
+        );
+        assertEquals(1, ((List<?>) duplicate.getFirst().get("related_skills")).size());
+
+        var twoPrimary = validate(
+            List.of(mapping("Java", 1, "PRIMARY"), mapping("PostgreSQL", 1, "PRIMARY")),
+            List.of(mapping("PostgreSQL", 2, "PRIMARY"))
+        );
+        var mappings = (List<?>) twoPrimary.getFirst().get("related_skills");
+        assertEquals("SECONDARY", ((Map<?, ?>) mappings.getLast()).get("evidence_role"));
+
+        var levels = validate(List.of(mapping("Java", 2, "PRIMARY")), List.of(mapping("PostgreSQL", 1, "PRIMARY")));
+        assertEquals(1, levels.getFirst().get("assessment_level"));
+        assertEquals(2, levels.getLast().get("assessment_level"));
+
         var badQuote = mapping("Java", 1, "PRIMARY");
         badQuote.put("jd_evidence", "Fake evidence");
-        assertInvalid(List.of(badQuote));
+        badQuote.put("cv_evidence", "Not in the CV");
+        var repaired = validate(List.of(badQuote), List.of(mapping("PostgreSQL", 2, "PRIMARY")));
+        assertTrue(JD.contains(repaired.getFirst().get("jd_evidence").toString()));
+        assertEquals("", repaired.getFirst().get("cv_evidence"));
     }
 
     @Test
@@ -213,10 +234,13 @@ class HybridAssessmentTests {
         var generated = service.generate(prepared);
 
         assertEquals(50, ((List<?>) generated.get("questions")).size());
-        assertEquals(3, calls.size());
-        assertEquals(List.of(17, 17, 16), calls.stream().map(call -> call.get("question_count")).toList());
-        assertEquals(List.of(17, 13, 0), calls.stream().map(call -> call.get("foundation_question_count")).toList());
-        assertEquals(34, ((List<?>) calls.getLast().get("existing_question_texts")).size());
+        assertEquals(5, calls.size());
+        assertEquals(List.of(10, 10, 10, 10, 10), calls.stream().map(call -> call.get("question_count")).toList());
+        assertEquals(
+            List.of(10, 10, 10, 0, 0),
+            calls.stream().map(call -> call.get("foundation_question_count")).toList()
+        );
+        assertEquals(40, ((List<?>) calls.getLast().get("existing_question_texts")).size());
     }
 
     @Test
