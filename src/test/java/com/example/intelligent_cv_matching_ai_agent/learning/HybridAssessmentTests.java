@@ -100,15 +100,36 @@ class HybridAssessmentTests {
     }
 
     @Test
-    void rejectsDuplicateUnsupportedMissingOrMultiplePrimaryAndInvalidEvidence() {
-        assertInvalid(List.of(mapping("Java", 1, "PRIMARY"), mapping("Java", 1, "SECONDARY")));
+    void rejectsUnsupportedOrMissingPrimary() {
         assertInvalid(List.of(mapping("Docker", 1, "PRIMARY")));
         assertInvalid(List.of(mapping("Java", 1, "SECONDARY")));
-        assertInvalid(List.of(mapping("Java", 1, "PRIMARY"), mapping("PostgreSQL", 1, "PRIMARY")));
-        assertInvalid(List.of(mapping("Java", 2, "PRIMARY")));
+    }
+
+    @Test
+    void repairsFixableMappingsInsteadOfDiscardingTheWholeSet() {
+        var duplicate = validate(
+            List.of(mapping("Java", 1, "PRIMARY"), mapping("Java", 1, "SECONDARY"), mapping("Docker", 1, "SECONDARY")),
+            List.of(mapping("PostgreSQL", 2, "PRIMARY"))
+        );
+        assertEquals(1, ((List<?>) duplicate.getFirst().get("related_skills")).size());
+
+        var twoPrimary = validate(
+            List.of(mapping("Java", 1, "PRIMARY"), mapping("PostgreSQL", 1, "PRIMARY")),
+            List.of(mapping("PostgreSQL", 2, "PRIMARY"))
+        );
+        var mappings = (List<?>) twoPrimary.getFirst().get("related_skills");
+        assertEquals("SECONDARY", ((Map<?, ?>) mappings.getLast()).get("evidence_role"));
+
+        var levels = validate(List.of(mapping("Java", 2, "PRIMARY")), List.of(mapping("PostgreSQL", 1, "PRIMARY")));
+        assertEquals(1, levels.getFirst().get("assessment_level"));
+        assertEquals(2, levels.getLast().get("assessment_level"));
+
         var badQuote = mapping("Java", 1, "PRIMARY");
         badQuote.put("jd_evidence", "Fake evidence");
-        assertInvalid(List.of(badQuote));
+        badQuote.put("cv_evidence", "Not in the CV");
+        var repaired = validate(List.of(badQuote), List.of(mapping("PostgreSQL", 2, "PRIMARY")));
+        assertTrue(JD.contains(repaired.getFirst().get("jd_evidence").toString()));
+        assertEquals("", repaired.getFirst().get("cv_evidence"));
     }
 
     @Test
@@ -157,6 +178,87 @@ class HybridAssessmentTests {
             .thenThrow(new ApiException(504, "Provider timed out"));
         assertThrows(ApiException.class, () -> service.generate(prepared));
         verify(ai).generateForUser(eq(owner), eq("ASSESSMENT_GENERATE"), anyMap());
+    }
+
+    @Test
+    void largeAssessmentsAreGeneratedInValidatedSlices() {
+        var ai = mock(AiService.class);
+        var service = new AssessmentService(null, null, ai, mock(PlatformTransactionManager.class));
+        UUID owner = UUID.randomUUID();
+        var input = fields(
+            "hybrid_assessment",
+            true,
+            "question_count",
+            50,
+            "foundation_question_count",
+            30,
+            "jd_text",
+            JD,
+            "assessment_skills",
+            List.of(skill("Java", 2), skill("PostgreSQL", 2))
+        );
+        var prepared = new AssessmentService.Prepared(
+            owner,
+            null,
+            "Test",
+            Map.of(),
+            List.of(),
+            List.of(JD),
+            input,
+            null,
+            "hash",
+            Map.of()
+        );
+        var counter = new int[]{0};
+        var calls = new ArrayList<Map<String, Object>>();
+        when(ai.generateForUser(eq(owner), eq("ASSESSMENT_GENERATE"), anyMap())).thenAnswer(invocation -> {
+            Map<String, Object> request = invocation.getArgument(2);
+            calls.add(new LinkedHashMap<>(request));
+            int size = (int) request.get("question_count");
+            int foundation = (int) request.get("foundation_question_count");
+            var plan = (Map<?, ?>) request.get("batch_plan");
+            int multiple = (int) plan.get("multiple_answer_question_count");
+            var required = new ArrayList<Object>((List<?>) plan.get("required_primary_skills"));
+            var questions = new ArrayList<Object>();
+            for (int index = 0; index < size; index++) {
+                int part = index < foundation ? 1 : 2;
+                String skillName = index < required.size() ? required.get(index).toString() : "Java";
+                var question = question(part, List.of(mapping(skillName, part == 1 ? 1 : 2, "PRIMARY")));
+                question.put("question_text", "Which statement describes scenario number " + counter[0]++ + "?");
+                question.put("correct_option", index < multiple ? "AB" : "A");
+                questions.add(question);
+            }
+            return fields("questions", questions);
+        });
+
+        var generated = service.generate(prepared);
+
+        assertEquals(50, ((List<?>) generated.get("questions")).size());
+        assertEquals(5, calls.size());
+        assertEquals(List.of(10, 10, 10, 10, 10), calls.stream().map(call -> call.get("question_count")).toList());
+        assertEquals(
+            List.of(10, 10, 10, 0, 0),
+            calls.stream().map(call -> call.get("foundation_question_count")).toList()
+        );
+        assertEquals(40, ((List<?>) calls.getLast().get("existing_question_texts")).size());
+    }
+
+    @Test
+    void sliceValidationRejectsQuestionsRepeatedFromEarlierSlices() {
+        var repeated = question(1, List.of(mapping("Java", 1, "PRIMARY")));
+        repeated.put("correct_option", "A");
+        assertThrows(
+            ApiException.class,
+            () -> HybridAssessmentValidator.validateBatch(
+                List.of(repeated),
+                fields("jd_text", JD, "assessment_skills", List.of(skill("Java", 2))),
+                1,
+                1,
+                0,
+                List.of("Java"),
+                List.of(repeated.get("question_text").toString())
+            )
+        );
     }
 
     @Test

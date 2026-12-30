@@ -14,6 +14,56 @@ public final class HybridAssessmentValidator {
         Map<String, Object> input,
         int total,
         int foundation) {
+        Checked checked = check(raw, input, total, foundation, 2, List.of());
+        if (checked.direct().size() < Math.min(total, checked.allowed().size()) || checked.direct().stream()
+            .filter(checked.mandatory()::contains).count() < Math.min(total, checked.mandatory().size())) {
+            List<String> missing = AssessmentBatchPlan.requiredPrimarySkills(input).stream()
+                .filter(skill -> !checked.direct().contains(skill)).toList();
+            throw invalid(
+                "Insufficient direct coverage for the configured question budget; add a PRIMARY question for: "
+                    + String.join(", ", missing)
+            );
+        }
+        validateAlternatives(input, total, checked.mandatory(), checked.direct());
+        return checked.normalized();
+    }
+
+    /**
+     * Validates one slice of a larger assessment. Global coverage is checked once all slices are merged, so a
+     * slice only has to cover the skills planned for it and must not repeat questions from earlier slices.
+     */
+    public static List<Map<String, Object>> validateBatch(
+        List<?> raw,
+        Map<String, Object> input,
+        int total,
+        int foundation,
+        int multipleAnswers,
+        Collection<String> requiredPrimary,
+        Collection<String> existingQuestionTexts) {
+        Checked checked = check(raw, input, total, foundation, multipleAnswers, existingQuestionTexts);
+        for (String skill : requiredPrimary) {
+            if (!checked.direct().contains(skill)) {
+                throw invalid("Missing PRIMARY question for planned skill " + skill);
+            }
+        }
+        return checked.normalized();
+    }
+
+    private record Checked(
+        List<Map<String, Object>> normalized,
+        Set<String> direct,
+        Set<String> allowed,
+        Set<String> mandatory
+    ) {
+    }
+
+    private static Checked check(
+        List<?> raw,
+        Map<String, Object> input,
+        int total,
+        int foundation,
+        int expectedMultiple,
+        Collection<String> existingQuestionTexts) {
         List<?> skills = array(input.get("assessment_skills"));
         Set<String> allowed = new HashSet<>();
         Set<String> mandatory = new HashSet<>();
@@ -25,68 +75,96 @@ public final class HybridAssessmentValidator {
                 mandatory.add(name);
             }
         }
-        if (raw.size() != total) {
-            throw invalid("Incorrect question count");
+        if (raw.size() < total) {
+            throw invalid("Return exactly " + total + " questions; only " + raw.size() + " were returned");
         }
+        // Extra questions beyond the configured count are dropped instead of discarding the whole set.
+        raw = raw.subList(0, total);
         String jd = text(input.get("jd_text"));
         String cv = text(object(input.get("resume")).get("text"));
         List<Map<String, Object>> normalized = new ArrayList<>();
         Set<String> direct = new HashSet<>();
         Set<String> questionTexts = new HashSet<>();
+        existingQuestionTexts.forEach(existing -> questionTexts.add(SkillNames.normalize(existing)));
         int multiple = 0;
         for (Object value : raw) {
             var question = new LinkedHashMap<>(object(value));
+            int number = normalized.size() + 1;
+            // The position defines the section; the model's own part label is only a hint.
             int part = normalized.size() < foundation ? 1 : 2;
-            if (!(question.get("part") instanceof Number) || number(question.get("part"), 0) != part) {
-                throw invalid("Incorrect part order");
-            }
+            question.put("part", part);
             String questionText = text(question.get("question_text"));
             String explanation = text(question.get("explanation"));
-            if (!validText(questionText, 35, 300) || !validText(explanation, 25, 200)
-                || !questionTexts.add(SkillNames.normalize(questionText))) {
-                throw invalid("Invalid or duplicate question text");
+            if (!validText(questionText, 60, 300) || !validText(explanation, 50, 200)) {
+                throw invalid("Question " + number + ": question_text or explanation is empty or too long");
+            }
+            if (!questionTexts.add(SkillNames.normalize(questionText))) {
+                throw invalid("Question " + number + " repeats an earlier question");
             }
             var options = object(question.get("options"));
-            if (!options.keySet().equals(Set.of("A", "B", "C", "D")) || options.values().stream().anyMatch(
-                option -> !(option instanceof String label) || !validText(label, 10, 120)
-            ) || options.values().stream().map(option -> SkillNames.normalize(text(option))).distinct().count() != 4) {
-                throw invalid("Invalid answer options");
+            if (!options.keySet().equals(Set.of("A", "B", "C", "D")) || options.values().stream()
+                .anyMatch(option -> !(option instanceof String label) || !validText(label, 30, 200))) {
+                throw invalid("Question " + number + ": options must be A, B, C and D, each at most 200 characters");
+            }
+            if (options.values().stream().map(option -> collapse(text(option)).toLowerCase(Locale.ROOT)).distinct()
+                .count() != 4) {
+                throw invalid("Question " + number + ": the four options must be different");
             }
             String correct = text(question.get("correct_option"));
             if (!correct.matches("(?=.{1,3}$)A?B?C?D?")) {
-                throw invalid("Invalid answer key");
+                throw invalid("Question " + number + ": invalid answer key");
             }
             multiple += correct.length() > 1 ? 1 : 0;
             List<?> mappings = array(question.get("related_skills"));
-            if (mappings.isEmpty() || mappings.size() > 1 + AssessmentEvidence.MAX_SECONDARY) {
-                throw invalid("Invalid skill mapping count");
+            if (mappings.isEmpty()) {
+                throw invalid("Question " + number + ": related_skills is empty");
             }
             Set<String> seen = new HashSet<>();
             Map<String, Object> primary = null;
+            List<Map<String, Object>> kept = new ArrayList<>();
             for (Object item : mappings) {
-                var mapping = object(item);
+                var mapping = new LinkedHashMap<>(object(item));
                 String name = text(mapping.get("skill_name"));
-                String role = text(mapping.get("evidence_role"));
-                double level = number(mapping.get("assessment_level"), 0);
-                String jdQuote = text(mapping.get("jd_evidence"));
-                String cvQuote = text(mapping.get("cv_evidence"));
-                if (!allowed.contains(name) || !seen.add(SkillNames.normalize(name))
-                    || !(mapping.get("assessment_level") instanceof Number) || level != Math.floor(level)
-                    || (part == 1 ? level != 1 : level < 2 || level > 4) || jdQuote.strip().length() < 8
-                    || jdQuote.length() > 250 || !jd.contains(jdQuote)
-                    || !(mapping.get("cv_evidence") instanceof String) || cvQuote.length() > 250
-                    || (!cvQuote.isEmpty() && (cvQuote.isBlank() || !cv.contains(cvQuote)))) {
-                    throw invalid("Invalid skill, calibration or literal evidence");
+                boolean wantsPrimary = "PRIMARY".equals(mapping.get("evidence_role")) && primary == null;
+                String where = "Question " + number + ", skill \"" + name + "\": ";
+                if (!allowed.contains(name) || !seen.add(SkillNames.normalize(name))) {
+                    // A bad supporting mapping is dropped; the question still stands on its PRIMARY skill.
+                    if (wantsPrimary) {
+                        throw invalid(where + "PRIMARY skill must be copied verbatim from assessment_skills");
+                    }
+                    continue;
                 }
-                if ("PRIMARY".equals(role) && primary == null) {
+                double level = number(mapping.get("assessment_level"), part == 1 ? 1 : 2);
+                int calibrated = part == 1 ? 1 : (int) Math.max(2, Math.min(4, Math.floor(level)));
+                mapping.put("assessment_level", calibrated);
+                String jdQuote = text(mapping.get("jd_evidence"));
+                if (jdQuote.strip().length() < 8 || jdQuote.length() > 250 || !literal(jd, jdQuote)) {
+                    jdQuote = jdExcerpt(jd, name, input);
+                    if (jdQuote == null && !wantsPrimary) {
+                        continue;
+                    }
+                    // The skill itself comes from the JD's extracted skill list; when the JD excerpt holds no
+                    // literal wording for it, the question keeps an empty quote instead of being discarded.
+                    mapping.put("jd_evidence", jdQuote == null ? "" : jdQuote);
+                }
+                String cvQuote = text(mapping.get("cv_evidence"));
+                if (cvQuote.length() > 250 || cvQuote.isBlank() || !literal(cv, cvQuote)) {
+                    // CV evidence is optional context, never a reason to discard a question.
+                    mapping.put("cv_evidence", "");
+                }
+                if (wantsPrimary) {
+                    mapping.put("evidence_role", "PRIMARY");
                     primary = mapping;
-                } else if (!"SECONDARY".equals(role)) {
-                    throw invalid("Expected exactly one PRIMARY mapping");
+                    kept.addFirst(mapping);
+                } else if (kept.size() - (primary == null ? 0 : 1) < AssessmentEvidence.MAX_SECONDARY) {
+                    mapping.put("evidence_role", "SECONDARY");
+                    kept.add(mapping);
                 }
             }
             if (primary == null) {
-                throw invalid("Missing PRIMARY skill");
+                throw invalid("Question " + number + ": exactly one related_skills entry must be PRIMARY");
             }
+            question.put("related_skills", kept);
             String primaryName = text(primary.get("skill_name"));
             direct.add(primaryName);
             question.put("related_skill_name", primaryName);
@@ -95,15 +173,11 @@ public final class HybridAssessmentValidator {
             question.put("cv_evidence", primary.get("cv_evidence"));
             normalized.add(question);
         }
-        if (multiple != 2) {
-            throw invalid("Expected exactly two multiple-answer questions");
+        // The answer-key positions are guidance; the test page handles any mix of single and multiple answers.
+        if (multiple > Math.max(expectedMultiple, total / 4)) {
+            throw invalid("Too many multiple-answer questions; only multiple_answer_question_numbers may have several");
         }
-        if (direct.size() < Math.min(total, allowed.size())
-            || direct.stream().filter(mandatory::contains).count() < Math.min(total, mandatory.size())) {
-            throw invalid("Insufficient direct coverage for the configured question budget");
-        }
-        validateAlternatives(input, total, mandatory, direct);
-        return normalized;
+        return new Checked(normalized, direct, allowed, mandatory);
     }
 
     private static void validateAlternatives(
@@ -120,6 +194,57 @@ public final class HybridAssessmentValidator {
             && groups.stream().anyMatch(group -> group.stream().noneMatch(direct::contains))) {
             throw invalid("Missing direct evidence for a mandatory OR alternative");
         }
+    }
+
+    /** A literal JD window around the skill name, used when the model's quote was not copied exactly. */
+    private static String jdExcerpt(
+        String jd,
+        String skill,
+        Map<String, Object> input) {
+        String lower = jd.toLowerCase(Locale.ROOT);
+        int at = skill.isBlank() ? -1 : lower.indexOf(skill.toLowerCase(Locale.ROOT));
+        if (at < 0) {
+            // The extracted requirement that names this skill is the next best literal evidence.
+            for (Object value : array(input.get("jd_requirements"))) {
+                var requirement = object(value);
+                boolean names = array(requirement.get("skills")).stream()
+                    .anyMatch(item -> SkillNames.normalize(text(item)).equals(SkillNames.normalize(skill)));
+                String evidence = collapse(text(requirement.get("jd_evidence")));
+                evidence = evidence.substring(0, Math.min(evidence.length(), 250)).strip();
+                if (names && evidence.length() >= 8 && jd.contains(evidence)) {
+                    return evidence;
+                }
+            }
+            // Otherwise anchor on the longest word of the skill name (for example "Data handling" -> "handling").
+            List<String> words = Arrays.stream(skill.split("[^\\p{L}\\p{N}+#.]+")).filter(part -> part.length() >= 3)
+                .sorted(Comparator.comparingInt(String::length).reversed()).toList();
+            for (String word : words) {
+                at = lower.indexOf(word.toLowerCase(Locale.ROOT));
+                if (at >= 0) {
+                    break;
+                }
+            }
+            if (at < 0) {
+                return null;
+            }
+        }
+        int from = Math.max(0, at - 60);
+        int to = Math.min(jd.length(), Math.max(at + skill.length(), from + 8) + 120);
+        to = Math.min(to, from + 250);
+        String excerpt = jd.substring(from, to).strip();
+        return excerpt.length() < 8 || !jd.contains(excerpt) ? null : excerpt;
+    }
+
+    /** Literal quote check that ignores only differences in whitespace. */
+    private static boolean literal(
+        String source,
+        String quote) {
+        return source.contains(quote) || collapse(source).contains(collapse(quote));
+    }
+
+    private static String collapse(
+        String value) {
+        return value.strip().replaceAll("\\s+", " ");
     }
 
     private static boolean validText(
