@@ -468,6 +468,17 @@ public class AiService {
                     + "Give each question one PRIMARY skill and at most two SECONDARY skills. "
                     + "Secondary skills must be technically necessary to answer the question. "
                     + "Use assessment_skills in priority order for distinct PRIMARY coverage before repeating skills.";
+                if (input.get("batch_plan") instanceof Map<?, ?>) {
+                    system += "\n\nThis request is one slice (batch_plan.batch_number of batch_plan.batch_count) "
+                        + "of a larger assessment. These slice rules override any conflicting count rule above. "
+                        + "Return exactly question_count questions: the first foundation_question_count are part 1 "
+                        + "and the rest are part 2; either part may be empty in this slice. "
+                        + "Exactly batch_plan.multiple_answer_question_count questions have two or three correct "
+                        + "labels, and all other questions have one. Give every skill in "
+                        + "batch_plan.required_primary_skills at least one question where it is the PRIMARY skill, "
+                        + "then use any remaining slots for depth on mandatory skills. Never repeat or paraphrase "
+                        + "a question in existing_question_texts.";
+                }
             }
 
             if (factOrder) {

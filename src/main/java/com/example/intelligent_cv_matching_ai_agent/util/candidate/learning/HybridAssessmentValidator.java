@@ -14,6 +14,51 @@ public final class HybridAssessmentValidator {
         Map<String, Object> input,
         int total,
         int foundation) {
+        Checked checked = check(raw, input, total, foundation, 2, List.of());
+        if (checked.direct().size() < Math.min(total, checked.allowed().size()) || checked.direct().stream()
+            .filter(checked.mandatory()::contains).count() < Math.min(total, checked.mandatory().size())) {
+            throw invalid("Insufficient direct coverage for the configured question budget");
+        }
+        validateAlternatives(input, total, checked.mandatory(), checked.direct());
+        return checked.normalized();
+    }
+
+    /**
+     * Validates one slice of a larger assessment. Global coverage is checked once all slices are merged, so a
+     * slice only has to cover the skills planned for it and must not repeat questions from earlier slices.
+     */
+    public static List<Map<String, Object>> validateBatch(
+        List<?> raw,
+        Map<String, Object> input,
+        int total,
+        int foundation,
+        int multipleAnswers,
+        Collection<String> requiredPrimary,
+        Collection<String> existingQuestionTexts) {
+        Checked checked = check(raw, input, total, foundation, multipleAnswers, existingQuestionTexts);
+        for (String skill : requiredPrimary) {
+            if (!checked.direct().contains(skill)) {
+                throw invalid("Missing PRIMARY question for planned skill " + skill);
+            }
+        }
+        return checked.normalized();
+    }
+
+    private record Checked(
+        List<Map<String, Object>> normalized,
+        Set<String> direct,
+        Set<String> allowed,
+        Set<String> mandatory
+    ) {
+    }
+
+    private static Checked check(
+        List<?> raw,
+        Map<String, Object> input,
+        int total,
+        int foundation,
+        int expectedMultiple,
+        Collection<String> existingQuestionTexts) {
         List<?> skills = array(input.get("assessment_skills"));
         Set<String> allowed = new HashSet<>();
         Set<String> mandatory = new HashSet<>();
@@ -33,6 +78,7 @@ public final class HybridAssessmentValidator {
         List<Map<String, Object>> normalized = new ArrayList<>();
         Set<String> direct = new HashSet<>();
         Set<String> questionTexts = new HashSet<>();
+        existingQuestionTexts.forEach(existing -> questionTexts.add(SkillNames.normalize(existing)));
         int multiple = 0;
         for (Object value : raw) {
             var question = new LinkedHashMap<>(object(value));
@@ -95,15 +141,14 @@ public final class HybridAssessmentValidator {
             question.put("cv_evidence", primary.get("cv_evidence"));
             normalized.add(question);
         }
-        if (multiple != 2) {
-            throw invalid("Expected exactly two multiple-answer questions");
+        if (multiple != expectedMultiple) {
+            throw invalid(
+                expectedMultiple == 2
+                    ? "Expected exactly two multiple-answer questions"
+                    : "Expected exactly " + expectedMultiple + " multiple-answer questions"
+            );
         }
-        if (direct.size() < Math.min(total, allowed.size())
-            || direct.stream().filter(mandatory::contains).count() < Math.min(total, mandatory.size())) {
-            throw invalid("Insufficient direct coverage for the configured question budget");
-        }
-        validateAlternatives(input, total, mandatory, direct);
-        return normalized;
+        return new Checked(normalized, direct, allowed, mandatory);
     }
 
     private static void validateAlternatives(

@@ -15,6 +15,7 @@ import java.util.*;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentValidator;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentEvidence;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.HybridAssessmentValidator;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentBatchPlan;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentSkillLevels;
 import com.example.intelligent_cv_matching_ai_agent.util.shared.jobs.SkillCatalog;
 import com.example.intelligent_cv_matching_ai_agent.util.candidate.resume.ResumeInput;
@@ -496,6 +497,10 @@ public class AssessmentService {
         if (!hybrid(prepared)) {
             return ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", prepared.input());
         }
+        int total = AssessmentQuestionCount.from(prepared.input());
+        if (AssessmentBatchPlan.needsBatches(total)) {
+            return generateInBatches(prepared, total);
+        }
         try {
             var generated = ai.generateForUser(prepared.owner(), "ASSESSMENT_GENERATE", prepared.input());
             validateHybrid(prepared, generated);
@@ -507,6 +512,70 @@ public class AssessmentService {
             validateHybrid(prepared, retry);
             return retry;
         }
+    }
+
+    /**
+     * Generates a large assessment in slices so each response fits the output-token limit. Each slice is validated
+     * and retried once on its own; the merged set is then validated with the global rules.
+     */
+    private Map<String, Object> generateInBatches(
+        Prepared prepared,
+        int total) {
+        List<Object> merged = new ArrayList<>();
+        List<String> questionTexts = new ArrayList<>();
+        for (var batch : AssessmentBatchPlan
+            .plan(prepared.input(), total, AssessmentQuestionCount.foundation(prepared.input()))) {
+            var input = new LinkedHashMap<>(prepared.input());
+            input.put(AssessmentQuestionCount.INPUT_KEY, batch.size());
+            input.put("foundation_question_count", batch.foundation());
+            input.put(
+                "batch_plan",
+                fields(
+                    "batch_number",
+                    batch.number(),
+                    "batch_count",
+                    batch.count(),
+                    "total_question_count",
+                    total,
+                    "multiple_answer_question_count",
+                    batch.multipleAnswers(),
+                    "required_primary_skills",
+                    batch.requiredPrimarySkills()
+                )
+            );
+            input.put("existing_question_texts", List.copyOf(questionTexts));
+            List<?> questions;
+            try {
+                questions = validBatch(prepared.owner(), batch, input, questionTexts);
+            } catch (HybridAssessmentValidator.InvalidAssessment | AiService.InvalidAssessmentOutput invalid) {
+                input.put("validation_feedback", invalid.getMessage());
+                questions = validBatch(prepared.owner(), batch, input, questionTexts);
+            }
+            merged.addAll(questions);
+            questions.forEach(question -> questionTexts.add(text(object(question).get("question_text"))));
+        }
+        Map<String, Object> generated = fields("questions", merged);
+        validateHybrid(prepared, generated);
+        return generated;
+    }
+
+    private List<?> validBatch(
+        UUID owner,
+        AssessmentBatchPlan.Batch batch,
+        Map<String, Object> input,
+        List<String> existingQuestionTexts) {
+        var generated = ai.generateForUser(owner, "ASSESSMENT_GENERATE", input);
+        List<?> questions = array(generated.get("questions"));
+        HybridAssessmentValidator.validateBatch(
+            questions,
+            input,
+            batch.size(),
+            batch.foundation(),
+            batch.multipleAnswers(),
+            batch.requiredPrimarySkills(),
+            existingQuestionTexts
+        );
+        return questions;
     }
 
     private static boolean hybrid(
