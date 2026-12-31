@@ -59,7 +59,7 @@ class CvSupportTests {
     }
 
     @Test
-    void ownedResumeAndUnsavedSectionArePassedAsFactsWithTheRequestedLanguage() {
+    void rewriteUsesOnlyTheUnsavedSectionWithTheRequestedLanguage() {
         authenticate();
         UUID resumeId = UUID.randomUUID();
         when(db.getResumesById(resumeId)).thenReturn(
@@ -79,13 +79,19 @@ class CvSupportTests {
         when(ai.generate(eq("CV_AI_SUPPORT"), anyMap())).thenReturn(proposal("Built Java APIs."));
         service().aiSupport(request(resumeId, "Built Java APIs."));
         verify(ai).generate(eq("CV_AI_SUPPORT"), argThat(input -> {
-            Map<?, ?> resume = (Map<?, ?>) input.get("resume");
             Map<?, ?> section = (Map<?, ?>) input.get("section");
-            return "en".equals(input.get("language")) && !resume.containsKey("raw_text")
-                && "REVIEWED_STRUCTURED".equals(resume.get("content_authority"))
+            return "en".equals(input.get("language")) && !input.containsKey("resume")
                 && "Built Java APIs.".equals(section.get("current_text")) && "experience".equals(section.get("field"));
         }));
         verify(db, only()).getResumesById(resumeId);
+    }
+
+    @Test
+    void blankSectionIsRejectedBeforeCallingAi() {
+        authenticate();
+        ApiException failure = assertThrows(ApiException.class, () -> service().aiSupport(request(null, "  ")));
+        assertEquals(400, failure.status());
+        verifyNoInteractions(ai);
     }
 
     @Test

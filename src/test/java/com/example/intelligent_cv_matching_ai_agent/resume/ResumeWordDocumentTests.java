@@ -321,7 +321,7 @@ class ResumeWordDocumentTests {
             )
         );
         assertEquals(
-            List.of("Minh", "Ngày sinh: 10/12/2003", "Email: minh@example.com", "", "Dev — ABC — 01/2023 — 12/2024"),
+            List.of("Minh", "Ngày sinh: 10/12/2003", "Email: minh@example.com", "", "Dev", "ABC", "01/2023 – 12/2024"),
             ResumeWordDocument.documentText(ResumeWordDocument.fill(template, data)).lines().toList()
         );
     }
