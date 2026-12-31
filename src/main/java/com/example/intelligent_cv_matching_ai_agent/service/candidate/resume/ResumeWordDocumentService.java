@@ -234,11 +234,6 @@ public class ResumeWordDocumentService {
             resumes.requireSavedTemplateAccess(id);
         }
         UUID documentTemplate = template != null && documents.template(template).isPresent() ? template : null;
-        var presentation = object(object(resume.get("structured_data")).get("frontend_fields"));
-        if (documentTemplate != null
-            && documentTemplate.toString().equals(presentation.get("powerPointFormTemplateId"))) {
-            return initialDocument(resume, template);
-        }
         var saved = documents.resume(id, documentTemplate);
         String original = text(resume.get("original_file_url"));
         if (format != null && "UPLOAD".equals(resume.get("source")) && original.endsWith(".pdf")) {

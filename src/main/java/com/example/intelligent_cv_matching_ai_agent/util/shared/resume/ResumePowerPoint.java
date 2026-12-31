@@ -171,7 +171,10 @@ public final class ResumePowerPoint {
         var standard = ResumeWordDocument.fieldsFor(Map.of());
         var fields = slides.stream().flatMap(List::stream).flatMap(row -> FIELD.matcher(String.join("", row)).results())
             .map(match -> match.group(1).strip())
-            .filter(key -> standard.containsKey(key) || CUSTOM_FIELD.matcher(key).matches()).distinct().toList();
+            .filter(
+                key -> standard.containsKey(key) || CUSTOM_FIELD.matcher(key).matches()
+                    || ResumeWordDocument.isListField(key)
+            ).distinct().toList();
         return new TemplateForm("pptx", fields, slides.size());
     }
 
@@ -456,8 +459,8 @@ public final class ResumePowerPoint {
 
     private static boolean isFieldKey(
         String key) {
-        return key != null
-            && (ResumeWordDocument.fieldsFor(Map.of()).containsKey(key) || CUSTOM_FIELD.matcher(key).matches());
+        return key != null && (ResumeWordDocument.fieldsFor(Map.of()).containsKey(key)
+            || CUSTOM_FIELD.matcher(key).matches() || ResumeWordDocument.isListField(key));
     }
 
     private static String frameField(
@@ -650,7 +653,12 @@ public final class ResumePowerPoint {
         );
         try (var document = open(bytes)) {
             for (var slide : document.getSlides()) {
-                paragraphs(slide.getShapes()).forEach(paragraph -> fillParagraph(paragraph, fields));
+                paragraphs(slide.getShapes()).forEach(paragraph -> {
+                    var content =
+                        String.join("", paragraph.getTextRuns().stream().map(XSLFTextRun::getRawText).toList());
+                    ResumeWordDocument.addListFields(fields, data, content);
+                    fillParagraph(paragraph, fields);
+                });
             }
             return write(document);
         } catch (IOException error) {

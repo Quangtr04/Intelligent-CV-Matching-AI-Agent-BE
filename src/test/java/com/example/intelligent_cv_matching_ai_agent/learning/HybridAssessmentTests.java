@@ -270,6 +270,28 @@ class HybridAssessmentTests {
         assertEquals("INSUFFICIENT_EVIDENCE", result.get("requirement_match_status"));
     }
 
+    @Test
+    void deepRoundRequiresThePlannedPrimarySkillAndLevel() {
+        var questions = List.of(
+            question(1, List.of(mapping("Java", 1, "PRIMARY"))),
+            question(2, List.of(mapping("Java", 2, "PRIMARY")))
+        );
+        var input = fields(
+            "jd_text",
+            JD,
+            "assessment_skills",
+            List.of(skill("Java", 3)),
+            "question_slots",
+            List.of(
+                fields("skill_name", "Java", "assessment_level", 1),
+                fields("skill_name", "Java", "assessment_level", 2)
+            )
+        );
+        assertEquals(2, HybridAssessmentValidator.validate(questions, input, 2, 1).size());
+        questions.getLast().put("related_skills", List.of(mapping("Java", 3, "PRIMARY")));
+        assertThrows(ApiException.class, () -> HybridAssessmentValidator.validate(questions, input, 2, 1));
+    }
+
     private void assertInvalid(
         List<?> foundation) {
         assertThrows(ApiException.class, () -> validate(foundation, List.of(mapping("PostgreSQL", 2, "PRIMARY"))));

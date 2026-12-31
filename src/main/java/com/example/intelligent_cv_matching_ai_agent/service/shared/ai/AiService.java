@@ -442,6 +442,8 @@ public class AiService {
         int budget = 0;
         boolean responseReceived = false;
         boolean outputTruncated = false;
+        String finishReason = null;
+        String output = null;
         GenerationPhase phase = GenerationPhase.PROVIDER;
         UUID actor = requestedActor;
 
@@ -467,7 +469,7 @@ public class AiService {
                 system += "\nUse the supplied response_schema for hybrid mappings. "
                     + "Put skill names, levels and evidence in related_skills only. "
                     + "Give each question one PRIMARY skill and at most two SECONDARY skills. "
-                    + "Secondary skills must be technically necessary to answer the question. "
+                    + "Secondary skills must be necessary to answer the question. "
                     + "Use assessment_skills in priority order for distinct PRIMARY coverage before repeating skills.";
                 // Server-planned slots: these lines override count rules in the Admin prompt.
                 system += "\n\nServer plan (overrides any conflicting count rule above): return exactly "
@@ -476,6 +478,11 @@ public class AiService {
                     + "multiple_answer_question_numbers have two or three correct labels; every other question "
                     + "has exactly one. Give every skill in required_primary_skills at least one question where it "
                     + "is the PRIMARY skill. Never repeat or paraphrase a question in existing_question_texts.";
+                if (input.containsKey("question_slots")) {
+                    system +=
+                        " Follow question_slots in order. Each entry specifies the exact PRIMARY skill and level. "
+                            + "The selected skills limit this round; do not assess other JD skills.";
+                }
                 if (input.get("batch_plan") instanceof Map<?, ?>) {
                     system += " This request is one slice of a larger assessment; generate only this slice.";
                 }
@@ -583,7 +590,9 @@ public class AiService {
 
             if (guestId == null) {
                 actor = requestedActor == null ? current.id() : requestedActor;
-                reservation = entitlement.reserve(actor, feature, budget);
+                if (!"ASSESSMENT_GENERATE".equals(feature)) {
+                    reservation = entitlement.reserve(actor, feature, budget);
+                }
             } else
                 guestReservation = guests.reserve(guestId, feature, budget, null);
 
@@ -605,12 +614,14 @@ public class AiService {
             if (response.getResult() == null)
                 throw new IllegalStateException("Model returned an empty result");
 
-            outputTruncated = response.getResult().getMetadata() != null
-                && "length".equalsIgnoreCase(response.getResult().getMetadata().getFinishReason());
+            finishReason = response.getResult().getMetadata() == null
+                ? null
+                : response.getResult().getMetadata().getFinishReason();
+            outputTruncated = "length".equalsIgnoreCase(finishReason);
             if (outputTruncated && "ROADMAP_GENERATE".equals(feature)) {
                 throw new IllegalArgumentException("Roadmap output reached the provider token limit");
             }
-            String output = response.getResult().getOutput().getText();
+            output = response.getResult().getOutput().getText();
             if ("CV_ANALYZE".equals(feature)) {
                 LOG.debug(
                     "CV_ANALYZE raw Gemini response: model={}, finish_reason={}, output={}",
@@ -671,6 +682,26 @@ public class AiService {
         } catch (Exception ex) {
             if (reservation != null || guestReservation != null)
                 settle(reservation, guestReservation, budget, inputTokens + outputTokens, responseReceived, false);
+
+            if ("ASSESSMENT_GENERATE".equals(feature) && responseReceived) {
+                String stripped = output == null ? "" : output.strip();
+                LOG.warn(
+                    ("Assessment response rejected: model={}, phase={}, finish_reason={}, output_chars={}, "
+                        + "starts_with_object={}, ends_with_object={}, starts_with_code_fence={}, exception_type={}"),
+                    effectiveModel,
+                    phase,
+                    finishReason,
+                    output == null ? 0 : output.length(),
+                    stripped.startsWith("{"),
+                    stripped.endsWith("}"),
+                    stripped.startsWith("```"),
+                    ex.getClass().getSimpleName()
+                );
+                LOG.warn(
+                    "Assessment rejected provider output: {}",
+                    output == null ? null : output.replace("\r", "\\r").replace("\n", "\\n")
+                );
+            }
 
             boolean timedOut = timedOut(ex);
             String reason = timedOut

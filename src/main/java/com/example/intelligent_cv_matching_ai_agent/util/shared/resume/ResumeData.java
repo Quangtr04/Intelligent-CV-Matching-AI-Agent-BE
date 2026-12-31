@@ -234,6 +234,9 @@ public final class ResumeData {
                             );
                     }
 
+                    if (item.containsKey("list_values")) {
+                        row.put("list_values", normalizeListValues(item.get("list_values")));
+                    }
                     if ((section.equals("certifications") || section.equals("skills")) && !row.containsKey("name"))
                         throw ApiException.badRequest(section + " requires name");
                     if (section.equals("experience") && Boolean.TRUE.equals(row.get("is_current"))
@@ -249,6 +252,24 @@ public final class ResumeData {
             }
         );
 
+        return result;
+    }
+
+    private static Map<String, String> normalizeListValues(
+        Object value) {
+        if (!(value instanceof Map<?, ?> fields) || fields.size() > 30) {
+            throw ApiException.badRequest("Invalid custom list values");
+        }
+        var result = new LinkedHashMap<String, String>();
+        for (var field : fields.entrySet()) {
+            if (!(field.getKey() instanceof String id) || !id.matches("[0-9a-f]{8}")) {
+                throw ApiException.badRequest("Invalid custom list field ID");
+            }
+            String content = text(field.getValue(), "Custom list field value", 255);
+            if (!content.isBlank()) {
+                result.put(id, content);
+            }
+        }
         return result;
     }
 

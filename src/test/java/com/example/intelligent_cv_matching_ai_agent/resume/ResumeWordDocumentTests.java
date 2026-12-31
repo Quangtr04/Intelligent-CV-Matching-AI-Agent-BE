@@ -76,6 +76,181 @@ class ResumeWordDocumentTests {
     }
 
     @Test
+    void fillsSelectedListFieldsWithoutAddingOtherColumns() throws Exception {
+        String placeholders = "{{fullName}}\n{{skill2}}\n{{experience1Role}}\n{{projectsRole}}\n"
+            + "{{certificationsIssuer}}\n{{languagesLevel}}";
+        var data = Map.<String, Object>of(
+            "full_name",
+            "Alex Morgan",
+            "skills",
+            List.of("Java", "SQL"),
+            "experience",
+            List.of(Map.of("job_title", "Developer", "company_name", "Example Company")),
+            "projects",
+            List.of(Map.of("project_name", "Example Project", "role", "Maintainer")),
+            "certifications",
+            List.of(Map.of("name", "Example Certificate", "issuer", "Example Institute")),
+            "frontend_fields",
+            Map.of("languages", List.of(Map.of("name", "English", "level", "C1")))
+        );
+        var names =
+            List.of("fullName", "skill2", "experience1Role", "projectsRole", "certificationsIssuer", "languagesLevel");
+        var expected = List.of("Alex Morgan", "SQL", "Developer", "Maintainer", "Example Institute", "C1");
+        byte[] word = ResumeWordDocument.fromText(placeholders);
+        assertEquals(names, ResumeWordDocument.templateFields(word));
+        assertEquals(expected, ResumeWordDocument.documentText(ResumeWordDocument.fill(word, data)).lines().toList());
+
+        try (var source = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            var box = source.createSlide().createTextBox();
+            box.setText(placeholders);
+            source.write(output);
+            byte[] filled = ResumePowerPoint.fill(output.toByteArray(), data);
+            try (var result = new XMLSlideShow(new ByteArrayInputStream(filled))) {
+                var updated = (XSLFTextBox) result.getSlides().getFirst().getShapes().getFirst();
+                assertEquals(expected, updated.getText().lines().toList());
+            }
+        }
+    }
+
+    @Test
+    void appliesTheSameSelectedColumnsToEveryEntryInOneList() throws Exception {
+        String placeholder = "{{educationOrder71}}";
+        var data = Map.<String, Object>of(
+            "education",
+            List.of(
+                Map.of("school_name", "First University", "degree", "Hidden degree", "description", "First note"),
+                Map.of("school_name", "Second University", "major", "Hidden major", "description", "Second note")
+            )
+        );
+        var expected = List.of("First note", "First University", "Second note", "Second University");
+        byte[] word = ResumeWordDocument.fromText(placeholder);
+        assertEquals(List.of("educationOrder71"), ResumeWordDocument.templateFields(word));
+        assertEquals(expected, ResumeWordDocument.documentText(ResumeWordDocument.fill(word, data)).lines().toList());
+        byte[] legacy = ResumeWordDocument.fromText("{{educationList65}}");
+        assertEquals(
+            List.of("First University", "First note", "Second University", "Second note"),
+            ResumeWordDocument.documentText(ResumeWordDocument.fill(legacy, data)).lines().toList()
+        );
+        try (var source = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            source.createSlide().createTextBox().setText(placeholder);
+            source.write(output);
+            byte[] slides = output.toByteArray();
+            assertEquals(List.of("educationOrder71"), ResumePowerPoint.templateForm(slides).fields());
+            try (var filled = new XMLSlideShow(new ByteArrayInputStream(ResumePowerPoint.fill(slides, data)))) {
+                var frame = (XSLFTextBox) filled.getSlides().getFirst().getShapes().getFirst();
+                assertEquals(expected, frame.getText().lines().toList());
+            }
+        }
+    }
+
+    @Test
+    void preservesTypedCustomValuesPerListEntryAndSkipsInvalidChoices() throws Exception {
+        String field = "educationSpec1ZX1234abcdN486f757273ZXabcd1234C4d6f6465Y52656d6f7465Y4f6e73697465";
+        var data = ResumeData.normalize(
+            Map.of(
+                "education",
+                List.of(
+                    Map.of(
+                        "school_name",
+                        "First School",
+                        "list_values",
+                        Map.of("1234abcd", "24.5", "abcd1234", "Remote")
+                    ),
+                    Map.of("school_name", "Second School", "list_values", Map.of("1234abcd", "8", "abcd1234", "Other"))
+                )
+            )
+        );
+        String placeholder = "{{" + field + "}}";
+        var expected = List.of("First School", "24.5", "Remote", "Second School", "8");
+        byte[] word = ResumeWordDocument.fromText(placeholder);
+        assertEquals(List.of(field), ResumeWordDocument.templateFields(word));
+        assertEquals(expected, ResumeWordDocument.documentText(ResumeWordDocument.fill(word, data)).lines().toList());
+        try (var source = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            source.createSlide().createTextBox().setText(placeholder);
+            source.write(output);
+            byte[] slides = output.toByteArray();
+            assertEquals(List.of(field), ResumePowerPoint.templateForm(slides).fields());
+            try (var filled = new XMLSlideShow(new ByteArrayInputStream(ResumePowerPoint.fill(slides, data)))) {
+                var frame = (XSLFTextBox) filled.getSlides().getFirst().getShapes().getFirst();
+                assertEquals(expected, frame.getText().lines().toList());
+            }
+        }
+    }
+
+    @Test
+    void printsEachListFieldOnItsOwnLineExceptTheAdjacentDateRange() throws Exception {
+        String placeholder = "{{experiencesOrder21456}}";
+        var data = Map.<String, Object>of(
+            "experience",
+            List.of(
+                Map.of(
+                    "job_title",
+                    "Developer",
+                    "company_name",
+                    "Example Company",
+                    "start_date",
+                    "2024-06-01",
+                    "end_date",
+                    "2024-08-01",
+                    "description",
+                    "Built an API"
+                ),
+                Map.of("job_title", "Analyst", "start_date", "2025-02-01", "description", "Reviewed data")
+            )
+        );
+        var expected = List.of(
+            "Developer",
+            "Example Company",
+            "06/2024 – 08/2024",
+            "Built an API",
+            "Analyst",
+            "02/2025",
+            "Reviewed data"
+        );
+        byte[] word = ResumeWordDocument.fromText(placeholder);
+        assertEquals(expected, ResumeWordDocument.documentText(ResumeWordDocument.fill(word, data)).lines().toList());
+        try (var source = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            source.createSlide().createTextBox().setText(placeholder);
+            source.write(output);
+            try (var filled =
+                new XMLSlideShow(new ByteArrayInputStream(ResumePowerPoint.fill(output.toByteArray(), data)))) {
+                var frame = (XSLFTextBox) filled.getSlides().getFirst().getShapes().getFirst();
+                assertEquals(expected, frame.getText().lines().toList());
+            }
+        }
+    }
+
+    @Test
+    void reopensTheEditedPowerPointInsteadOfRegeneratingItFromTheForm() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID template = UUID.randomUUID();
+        byte[] document;
+        try (var slides = new XMLSlideShow(); var output = new ByteArrayOutputStream()) {
+            slides.createSlide().createTextBox().setText("Direct edit");
+            slides.write(output);
+            document = output.toByteArray();
+        }
+        var resumes = mock(ResumeService.class);
+        var documents = mock(ResumeWordDocumentRepository.class);
+        var current = mock(CurrentUser.class);
+        when(resumes.owned(id)).thenReturn(
+            Map.of(
+                "template_id",
+                template,
+                "structured_data",
+                Map.of("frontend_fields", Map.of("powerPointFormTemplateId", template.toString()))
+            )
+        );
+        when(documents.template(template)).thenReturn(Optional.of(document));
+        when(documents.resume(id, template)).thenReturn(Optional.of(document));
+
+        var service = new ResumeWordDocumentService(current, resumes, documents, null);
+        assertSame(document, service.open(id, null));
+        verify(resumes).requireSavedTemplateAccess(id);
+        verify(documents).resume(id, template);
+    }
+
+    @Test
     void candidateWordPreviewsCheckAccessWithoutLockingTheTemplate() {
         UUID id = UUID.randomUUID();
         UUID owner = UUID.randomUUID();
