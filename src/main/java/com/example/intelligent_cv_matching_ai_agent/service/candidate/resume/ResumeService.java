@@ -823,6 +823,10 @@ public class ResumeService {
     public Map<String, Object> aiSupport(
         AISupportRequest input) {
         current.id();
+        boolean rewrite = input.field() != null && !input.field().isBlank();
+        if (rewrite && (input.currentText() == null || input.currentText().isBlank())) {
+            throw ApiException.badRequest("Enter content before requesting a rewrite");
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("question", input.question());
         data.put("is_urgent", input.urgent());
@@ -831,7 +835,7 @@ public class ResumeService {
             "language",
             ResumeInput.language(input.language() == null ? resume.get("language") : input.language())
         );
-        if (!resume.isEmpty()) {
+        if (!rewrite && !resume.isEmpty()) {
             Map<String, Object> source = ResumeWritingQuality.source(resume);
             if ("REVIEWED_STRUCTURED".equals(source.get("content_authority"))) {
                 source.remove("raw_text");
@@ -839,15 +843,13 @@ public class ResumeService {
             data.put("resume", source);
         }
         Map<String, Object> section = new LinkedHashMap<>();
-        if (input.field() != null) {
+        if (rewrite) {
             section.put("field", input.field());
-            if ("education".equals(input.field())) {
-                data.put(
-                    "section_instruction",
-                    "Write one or two concise sentences about this education entry using its supplied facts. "
-                        + "Do not infer coursework, achievements, GPA, credentials, or activities."
-                );
-            }
+            data.put(
+                "section_instruction",
+                "Rewrite only section.current_text. Use the target position to guide emphasis. "
+                    + "Preserve the supplied facts and do not add skills, responsibilities, achievements, or metrics."
+            );
         }
         for (Map.Entry<String, String> entry : Map.of(
             "current_text",
@@ -861,11 +863,12 @@ public class ResumeService {
             "background",
             Objects.toString(input.background(), "")
         ).entrySet()) {
-            if (!entry.getValue().isBlank()) {
+            if (!entry.getValue().isBlank()
+                && (!rewrite || "current_text".equals(entry.getKey()) || "position".equals(entry.getKey()))) {
                 section.put(entry.getKey(), entry.getValue());
             }
         }
-        if (input.skills() != null && !input.skills().isEmpty()) {
+        if (!rewrite && input.skills() != null && !input.skills().isEmpty()) {
             section.put("skills", List.copyOf(input.skills()));
         }
         data.put("section", section);

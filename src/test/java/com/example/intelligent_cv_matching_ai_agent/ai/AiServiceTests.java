@@ -1213,7 +1213,7 @@ class AiServiceTests {
     }
 
     @Test
-    void assessmentModelTimeoutIsReportedWithoutLeakingProviderText() {
+    void assessmentModelTimeoutIsReportedWithoutLeakingProviderTextOrUsingTokenQuota() {
         UUID actor = UUID.randomUUID();
         ChatModel chat = mock(ChatModel.class);
         when(chats.getIfAvailable()).thenReturn(chat);

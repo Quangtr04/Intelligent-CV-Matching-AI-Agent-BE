@@ -37,6 +37,8 @@ import static com.example.intelligent_cv_matching_ai_agent.util.shared.Values.*;
 @Service
 public class AssessmentService {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AssessmentService.class);
+
     private static final int SECONDS_PER_QUESTION = 90;
 
     private final AssessmentRepository db;
@@ -97,7 +99,10 @@ public class AssessmentService {
         boolean completed = "completed".equals(session.get("status"));
         if ((completed || Boolean.TRUE.equals(snapshot.get("hybrid_assessment")))
             && !array(snapshot.get("jd_skills")).isEmpty()) {
-            List<?> skills = array(snapshot.get("assessment_skills"));
+            List<?> skills = array(snapshot.get("report_skills"));
+            if (skills.isEmpty()) {
+                skills = array(snapshot.get("assessment_skills"));
+            }
             if (skills.isEmpty()) {
                 skills = array(snapshot.get("jd_skills"));
             }
@@ -136,7 +141,28 @@ public class AssessmentService {
             );
             foundation = Math.min(count - 1, ((Number) recommendation.get("recommended_foundation_count")).intValue());
         }
-        return AssessmentEvidence.budget(skills, count, foundation);
+        var result = AssessmentEvidence.budget(skills, count, foundation);
+        result.put(
+            "deep_skill_options",
+            skills.stream()
+                .map(
+                    skill -> fields(
+                        "skill_name",
+                        skill.get("skill_name"),
+                        "required_level",
+                        skill.get("required_level"),
+                        "priority",
+                        skill.get("priority"),
+                        "mandatory_alternative",
+                        skill.get("mandatory_alternative"),
+                        "question_count",
+                        AssessmentEvidence.MIN_DIRECT * (int) number(skill.get("required_level"), 2),
+                        "foundation_count",
+                        AssessmentEvidence.MIN_DIRECT
+                    )
+                ).toList()
+        );
+        return result;
     }
 
     public Map<String, Object> create(
@@ -172,7 +198,8 @@ public class AssessmentService {
             throw ApiException.badRequest("Invalid question count");
         }
         if (request.foundationQuestionCount() != null && (request.questionCount() == null
-            || request.foundationQuestionCount() < 1 || request.foundationQuestionCount() >= count)) {
+            || request.foundationQuestionCount() < 1 || request.foundationQuestionCount() > count
+            || (request.deepSkills() == null && request.foundationQuestionCount() == count))) {
             throw ApiException.badRequest("Foundation and practical sections each need at least one question");
         }
         return prepareForOwner(
@@ -363,6 +390,33 @@ public class AssessmentService {
                 : request.foundationQuestionCount();
             var assessmentSkills =
                 AssessmentEvidence.skills(jobSkills, jdRequirements, input.get("jd_skill_proficiency"));
+            if (request.deepSkills() != null) {
+                var selected = new LinkedHashSet<>(request.deepSkills());
+                var scoped = assessmentSkills.stream().filter(skill -> selected.contains(text(skill.get("skill_name"))))
+                    .toList();
+                if (selected.size() != request.deepSkills().size() || scoped.size() != selected.size()) {
+                    throw ApiException.badRequest("Choose distinct skills from the selected JD");
+                }
+                var slots = new ArrayList<Map<String, Object>>();
+                for (int level = 1; level <= 4; level++) {
+                    for (var skill : scoped) {
+                        if (level <= number(skill.get("required_level"), 2)) {
+                            for (int item = 0; item < AssessmentEvidence.MIN_DIRECT; item++) {
+                                slots.add(fields("skill_name", skill.get("skill_name"), "assessment_level", level));
+                            }
+                        }
+                    }
+                }
+                if (slots.isEmpty() || slots.size() > 20 || slots.size() != questionCount
+                    || foundation != scoped.size() * AssessmentEvidence.MIN_DIRECT) {
+                    throw ApiException.badRequest("Choose a valid deep assessment group of up to 20 questions");
+                }
+                snapshot.put("deep_skills", List.copyOf(selected));
+                snapshot.put("report_skills", assessmentSkills);
+                input.put("question_slots", slots);
+                input.put("jd_skills", scoped);
+                assessmentSkills = scoped;
+            }
             for (var context : List.of(snapshot, input)) {
                 context.put("hybrid_assessment", true);
                 context.put("foundation_question_count", foundation);
@@ -407,6 +461,9 @@ public class AssessmentService {
                 Boolean.TRUE.equals(snapshot.get("hybrid_assessment")) ? AssessmentQuestionCount.from(snapshot) : null,
                 Boolean.TRUE.equals(snapshot.get("hybrid_assessment"))
                     ? AssessmentQuestionCount.foundation(snapshot)
+                    : null,
+                snapshot.containsKey("deep_skills")
+                    ? array(snapshot.get("deep_skills")).stream().map(item -> text(item)).toList()
                     : null
             ),
             AssessmentQuestionCount.from(snapshot)
@@ -543,6 +600,15 @@ public class AssessmentService {
                     batch.requiredPrimarySkills()
                 )
             );
+            List<?> slots = array(prepared.input().get("question_slots"));
+            if (!slots.isEmpty()) {
+                var slice = slots.subList(batch.start(), batch.start() + batch.size());
+                input.put("question_slots", slice);
+                object(input.get("batch_plan")).put(
+                    "required_primary_skills",
+                    slice.stream().map(item -> object(item).get("skill_name")).distinct().toList()
+                );
+            }
             input.put("existing_question_texts", List.copyOf(questionTexts));
             List<?> questions;
             try {
@@ -572,7 +638,8 @@ public class AssessmentService {
             batch.size(),
             batch.foundation(),
             batch.multipleAnswers(),
-            batch.requiredPrimarySkills(),
+            array(object(input.get("batch_plan")).get("required_primary_skills")).stream().map(item -> text(item))
+                .toList(),
             existingQuestionTexts
         );
         return questions;
@@ -586,11 +653,26 @@ public class AssessmentService {
     private static List<Map<String, Object>> validateHybrid(
         Prepared prepared,
         Map<String, Object> generated) {
-        return HybridAssessmentValidator.validate(
-            array(generated.get("questions")),
-            prepared.input(),
-            AssessmentQuestionCount.from(prepared.input()),
-            AssessmentQuestionCount.foundation(prepared.input())
+        try {
+            return HybridAssessmentValidator.validate(
+                array(generated.get("questions")),
+                prepared.input(),
+                AssessmentQuestionCount.from(prepared.input()),
+                AssessmentQuestionCount.foundation(prepared.input())
+            );
+        } catch (HybridAssessmentValidator.InvalidAssessment invalid) {
+            logRejectedAssessment(generated, invalid);
+            throw invalid;
+        }
+    }
+
+    private static void logRejectedAssessment(
+        Map<String, Object> generated,
+        ApiException invalid) {
+        LOG.warn(
+            "Assessment validation rejected: reason={}, response={}",
+            invalid.getMessage(),
+            generated.toString().replace("\r", "\\r").replace("\n", "\\n")
         );
     }
 
@@ -603,17 +685,22 @@ public class AssessmentService {
         List<Map<String, Object>> jobSkills = prepared.skills();
         List<?> questions = hybrid(prepared) ? validateHybrid(prepared, generated) : array(generated.get("questions"));
         if (!hybrid(prepared)) {
-            AssessmentValidator.validateQuestions(
-                questions,
-                jobSkills,
-                prepared.sources(),
-                AssessmentQuestionCount.from(prepared.input())
-            );
-            if (prepared.resumeId() != null) {
-                AssessmentValidator.validateCandidateEvidence(
+            try {
+                AssessmentValidator.validateQuestions(
                     questions,
-                    text(object(prepared.snapshot().get("resume")).get("canonical_text"))
+                    jobSkills,
+                    prepared.sources(),
+                    AssessmentQuestionCount.from(prepared.input())
                 );
+                if (prepared.resumeId() != null) {
+                    AssessmentValidator.validateCandidateEvidence(
+                        questions,
+                        text(object(prepared.snapshot().get("resume")).get("canonical_text"))
+                    );
+                }
+            } catch (ApiException invalid) {
+                logRejectedAssessment(generated, invalid);
+                throw invalid;
             }
         }
         restoreForOwner(owner, prepared.snapshot(), prepared.inputHash());

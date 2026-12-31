@@ -37,6 +37,28 @@ public final class ResumeWordDocument {
     private static final Pattern CONTENT_FIELD =
         Pattern.compile("skill([1-9]|1\\d|20)|experience(10|[1-9])Highlight(10|[1-9])");
 
+    private static final Pattern LIST_FIELDS = Pattern.compile(
+        "(skills|experiences|education|projects|certifications|languages)"
+            + "(?:List([1-9]\\d{0,2})|Order([1-8]{1,8})|Spec([a-f0-9TNDCXYZ]{1,5000}))"
+    );
+
+    private static final Pattern CUSTOM_COLUMN = Pattern.compile("X([a-f0-9]{8})([TNDC])([a-f0-9]+(?:Y[a-f0-9]+)*)");
+
+    private static final Map<String, List<String>> LIST_COLUMNS = Map.of(
+        "skills",
+        List.of("name", "proficiency_level"),
+        "experiences",
+        List.of("company_name", "job_title", "location", "start_date", "end_date", "description", "highlights"),
+        "education",
+        List.of("school_name", "degree", "major", "start_date", "end_date", "gpa", "description", "highlights"),
+        "projects",
+        List.of("project_name", "role", "description"),
+        "certifications",
+        List.of("name", "issuer", "issue_date"),
+        "languages",
+        List.of("name", "level")
+    );
+
     private static final String WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     private static final Map<String, String> SHORT_FIELDS = Map.ofEntries(
@@ -194,6 +216,8 @@ public final class ResumeWordDocument {
         Map<String, Object> supplied) {
         try (var doc = open(source)) {
             var fields = wordFields(data);
+            var document = new org.apache.poi.xwpf.extractor.XWPFWordExtractor(doc);
+            addListFields(fields, data, document.getText());
             supplied.forEach(
                 (
                     key,
@@ -226,7 +250,8 @@ public final class ResumeWordDocument {
             field -> "socialLinks".equals(field)
                 ? java.util.stream.Stream.of("github", "linkedin")
                 : java.util.stream.Stream.of(field)
-        ).filter(field -> known.containsKey(field) || CUSTOM_FIELD.matcher(field).matches()).distinct().toList();
+        ).filter(field -> known.containsKey(field) || CUSTOM_FIELD.matcher(field).matches() || isListField(field))
+            .distinct().toList();
     }
 
     private static Map<String, String> wordFields(
@@ -248,11 +273,6 @@ public final class ResumeWordDocument {
         String trailing = nameSeparator < 0 ? "" : orderedName.substring(nameSeparator + 1);
         fields.put("familyName", familyFirst ? leading : trailing);
         fields.put("givenName", nameSeparator < 0 ? orderedName : familyFirst ? trailing : leading);
-        var skills = array(data.get("skills"));
-        for (int index = 0; index < 20; index++) {
-            Object skill = index < skills.size() ? skills.get(index) : "";
-            fields.put("skill" + (index + 1), skill instanceof String value ? value : text(object(skill).get("name")));
-        }
         var experiences = array(data.get("experience"));
         for (int index = 0; index < 10; index++) {
             var row = index < experiences.size() ? object(experiences.get(index)) : Map.<String, Object>of();
@@ -352,7 +372,21 @@ public final class ResumeWordDocument {
         fields.put("education", section(data, "education", "school_name", "degree", "major", "description"));
         fields.put("projects", section(data, "projects", "project_name", "role", "description"));
         fields.put("certifications", section(data, "certifications", "name", "issuer", "display_date"));
-        fields.put("languages", section(object(data.get("frontend_fields")), "languages", "name", "level"));
+        var frontend = object(data.get("frontend_fields"));
+        fields.put("languages", section(frontend, "languages", "name", "level"));
+        fields.put("projectsName", section(data, "projects", "project_name"));
+        fields.put("projectsRole", section(data, "projects", "role"));
+        fields.put("projectsDescription", section(data, "projects", "description"));
+        fields.put("certificationsName", section(data, "certifications", "name"));
+        fields.put("certificationsIssuer", section(data, "certifications", "issuer"));
+        fields.put("certificationsDate", section(data, "certifications", "display_date"));
+        fields.put("languagesName", section(frontend, "languages", "name"));
+        fields.put("languagesLevel", section(frontend, "languages", "level"));
+        var skills = array(data.get("skills"));
+        for (int index = 0; index < 20; index++) {
+            Object skill = index < skills.size() ? skills.get(index) : "";
+            fields.put("skill" + (index + 1), skill instanceof String value ? value : text(object(skill).get("name")));
+        }
         addIndexedFields(fields, data);
         return fields;
     }
@@ -427,21 +461,175 @@ public final class ResumeWordDocument {
         Map<String, Object> data,
         String name,
         String... keys) {
+        return renderListRows(
+            data,
+            array(data.get(name)),
+            java.util.Arrays.stream(keys).map(key -> new ListColumn(key, "", List.of())).toList()
+        );
+    }
+
+    static boolean isListField(
+        String field) {
+        var match = LIST_FIELDS.matcher(field);
+        return match.matches() && !listColumns(match).isEmpty();
+    }
+
+    private record ListColumn(
+        String key,
+        String kind,
+        List<String> choices
+    ) {
+    }
+
+    private static List<ListColumn> listColumns(
+        java.util.regex.Matcher match) {
+        var keys = LIST_COLUMNS.get(match.group(1));
+        if (match.group(4) == null) {
+            return java.util.Arrays.stream(listIndexes(match))
+                .mapToObj(index -> new ListColumn(keys.get(index), "", List.of())).toList();
+        }
+        var columns = new ArrayList<ListColumn>();
+        var ids = new java.util.HashSet<String>();
+        int customCount = 0;
+        for (String part : match.group(4).split("Z", -1)) {
+            if (part.matches("[1-8]") && Integer.parseInt(part) <= keys.size()) {
+                if (!ids.add(part)) {
+                    return List.of();
+                }
+                columns.add(new ListColumn(keys.get(Integer.parseInt(part) - 1), "", List.of()));
+                continue;
+            }
+            var custom = CUSTOM_COLUMN.matcher(part);
+            if (!custom.matches() || !ids.add(custom.group(1)) || ++customCount > 3) {
+                return List.of();
+            }
+            var strings = new ArrayList<String>();
+            try {
+                for (String segment : custom.group(3).split("Y")) {
+                    var bytes = java.util.HexFormat.of().parseHex(segment);
+                    strings.add(
+                        java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes))
+                            .toString()
+                    );
+                }
+            } catch (IllegalArgumentException | java.nio.charset.CharacterCodingException error) {
+                return List.of();
+            }
+            String label = strings.removeFirst();
+            String kind = custom.group(2);
+            if (label.isBlank() || label.length() > 50
+                || ("C".equals(kind)
+                    ? strings.size() < 2 || strings.size() > 6 || strings.stream().distinct().count() != strings.size()
+                        || strings.stream().anyMatch(value -> value.isBlank() || value.length() > 40)
+                    : !strings.isEmpty())) {
+                return List.of();
+            }
+            columns.add(new ListColumn(custom.group(1), kind, strings));
+        }
+        return columns;
+    }
+
+    private static int[] listIndexes(
+        java.util.regex.Matcher match) {
+        int count = LIST_COLUMNS.get(match.group(1)).size();
+        if (match.group(3) != null) {
+            int[] indexes =
+                match.group(3).chars().map(digit -> digit - '1').filter(index -> index < count).distinct().toArray();
+            return indexes.length == match.group(3).length() ? indexes : new int[0];
+        }
+        int mask = Integer.parseInt(match.group(2));
+        return mask < (1 << count)
+            ? java.util.stream.IntStream.range(0, count).filter(index -> (mask & (1 << index)) != 0).toArray()
+            : new int[0];
+    }
+
+    static void addListFields(
+        Map<String, String> fields,
+        Map<String, Object> data,
+        String content) {
+        FIELD.matcher(content).results().map(match -> match.group(1)).filter(ResumeWordDocument::isListField)
+            .forEach(field -> fields.computeIfAbsent(field, key -> renderList(key, data)));
+    }
+
+    private static String renderList(
+        String field,
+        Map<String, Object> data) {
+        var match = LIST_FIELDS.matcher(field);
+        if (!match.matches()) {
+            return "";
+        }
+        String group = match.group(1);
+        var columns = listColumns(match);
+        String section = "experiences".equals(group) ? "experience" : group;
+        var source = "languages".equals(section) ? object(data.get("frontend_fields")) : data;
+        return renderListRows(data, array(source.get(section)), columns);
+    }
+
+    private static String renderListRows(
+        Map<String, Object> data,
+        List<?> rows,
+        List<ListColumn> columns) {
         var lines = new ArrayList<String>();
-        for (Object item : array(data.get(name))) {
-            Map<String, Object> row = object(item);
+        for (Object item : rows) {
+            var row = object(item);
             var values = new ArrayList<String>();
-            for (String key : keys) {
-                String value = key.endsWith("_date") ? displayDate(row, key) : text(row.get(key));
-                if (!value.isBlank()) {
+            String previousColumn = "";
+            for (ListColumn selected : columns) {
+                String column = selected.key();
+                String value = selected.kind().isEmpty() ? switch (column) {
+                    case "issue_date" -> text(row.get("display_date")).isBlank()
+                        ? displayDate(row, column)
+                        : text(row.get("display_date"));
+                    case "start_date" -> displayDate(row, column);
+                    case "end_date" -> Boolean.TRUE.equals(row.get("is_current"))
+                        ? ("en".equals(data.get("language")) ? "Present" : "Hiện tại")
+                        : displayDate(row, column);
+                    case "highlights" -> array(row.get(column)).stream().map(highlight -> text(highlight))
+                        .filter(entry -> !entry.isBlank()).collect(java.util.stream.Collectors.joining("\n"));
+                    case "name" -> item instanceof String name ? name : text(row.get(column));
+                    default -> text(row.get(column));
+                } : customListValue(selected, row, data);
+                if (value.isBlank()) {
+                    previousColumn = "";
+                    continue;
+                }
+                if (("start_date".equals(previousColumn) && "end_date".equals(column))
+                    || ("end_date".equals(previousColumn) && "start_date".equals(column))) {
+                    values.set(values.size() - 1, values.getLast() + " – " + value);
+                } else {
                     values.add(value);
                 }
+                previousColumn = column;
             }
-            if (!values.isEmpty()) {
-                lines.add(String.join(" — ", values));
-            }
+            lines.addAll(values);
         }
         return String.join("\n", lines);
+    }
+
+    private static String customListValue(
+        ListColumn column,
+        Map<String, Object> row,
+        Map<String, Object> data) {
+        var values = row.get("list_values") == null ? row.get("listValues") : row.get("list_values");
+        String value = text(object(values).get(column.key())).strip();
+        if (value.isBlank() || value.length() > 255) {
+            return "";
+        }
+        return switch (column.kind()) {
+            case "C" -> column.choices().contains(value) ? value : "";
+            case "N" -> value.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?") ? value : "";
+            case "D" -> {
+                try {
+                    var date = java.time.LocalDate.parse(value);
+                    yield "en".equals(data.get("language"))
+                        ? date.toString()
+                        : date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu"));
+                } catch (java.time.format.DateTimeParseException error) {
+                    yield "";
+                }
+            }
+            default -> value;
+        };
     }
 
     private static void fillBody(

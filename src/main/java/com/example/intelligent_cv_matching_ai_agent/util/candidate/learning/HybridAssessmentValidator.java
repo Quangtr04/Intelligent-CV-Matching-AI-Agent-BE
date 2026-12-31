@@ -24,7 +24,9 @@ public final class HybridAssessmentValidator {
                     + String.join(", ", missing)
             );
         }
-        validateAlternatives(input, total, checked.mandatory(), checked.direct());
+        if (!input.containsKey("question_slots")) {
+            validateAlternatives(input, total, checked.mandatory(), checked.direct());
+        }
         return checked.normalized();
     }
 
@@ -174,6 +176,15 @@ public final class HybridAssessmentValidator {
             normalized.add(question);
         }
         // The answer-key positions are guidance; the test page handles any mix of single and multiple answers.
+        List<?> slots = array(input.get("question_slots"));
+        for (int index = 0; index < slots.size(); index++) {
+            var slot = object(slots.get(index));
+            var question = normalized.get(index);
+            if (!Objects.equals(slot.get("skill_name"), question.get("related_skill_name"))
+                || number(slot.get("assessment_level"), 0) != number(question.get("assessment_level"), 0)) {
+                throw invalid("Question " + (index + 1) + " must match the planned PRIMARY skill and level");
+            }
+        }
         if (multiple > Math.max(expectedMultiple, total / 4)) {
             throw invalid("Too many multiple-answer questions; only multiple_answer_question_numbers may have several");
         }
