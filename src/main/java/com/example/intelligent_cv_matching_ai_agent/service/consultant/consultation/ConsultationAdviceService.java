@@ -1,16 +1,21 @@
 package com.example.intelligent_cv_matching_ai_agent.service.consultant.consultation;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.CareerReportRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationAdviceRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationPrivateNotesRequest;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.repository.consultant.consultation.ConsultationAdviceRepository;
 import com.example.intelligent_cv_matching_ai_agent.repository.consultant.consultation.ConsultationEvaluationRepository;
 import com.example.intelligent_cv_matching_ai_agent.security.shared.CurrentUser;
+import com.example.intelligent_cv_matching_ai_agent.util.candidate.learning.AssessmentSkillLevels;
+import com.example.intelligent_cv_matching_ai_agent.util.consultant.consultation.CareerReportContent;
 import com.example.intelligent_cv_matching_ai_agent.util.consultant.consultation.ConsultationAdviceContent;
 import com.example.intelligent_cv_matching_ai_agent.util.consultant.consultation.ConsultationAttachments;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -44,7 +49,8 @@ public class ConsultationAdviceService {
         Map<String, Object> context = db.context(consultationId, user.id(), false);
         Optional<Map<String, Object>> existing = db.advice(consultationId);
         if (existing.isEmpty()
-            || !"PUBLISHED".equals(existing.get().get("status")) && !user.hasRole("CAREER_CONSULTANT")) {
+            || !user.hasRole("CAREER_CONSULTANT") && (!"PUBLISHED".equals(existing.get().get("status"))
+                || "UNPUBLISHED".equals(existing.get().get("career_status")))) {
             return fields(
                 "consultationId",
                 consultationId,
@@ -72,6 +78,9 @@ public class ConsultationAdviceService {
         }
         Optional<Map<String, Object>> existing = db.advice(consultationId);
         checkVersion(request.expectedVersion(), existing);
+        if (existing.isPresent() && existing.get().get("career_status") != null) {
+            throw ApiException.conflict("Use the career report workspace for further changes");
+        }
         if (existing.isPresent() && "PUBLISHED".equals(existing.get().get("status"))
             && "DRAFT".equals(request.status())) {
             throw ApiException.conflict("A published report cannot be hidden as a draft; publish an updated version");
@@ -102,6 +111,154 @@ public class ConsultationAdviceService {
             db.publishedNotification(consultationId, candidateId);
         }
         return adviceResponse(db.advice(consultationId).orElse(saved));
+    }
+
+    @Transactional
+    public Map<String, Object> careerReport(
+        UUID id) {
+        requireReader();
+        Map<String, Object> context = db.context(id, user.id(), false);
+        Map<String, Object> response = careerResponse(id, context, db.advice(id).orElse(Map.of()));
+        if (user.hasRole("CAREER_CONSULTANT") && completedForCareerReport(context)) {
+            response.put(
+                "assessedSkills",
+                db.careerSkillReferences((UUID) context.get("candidate_user_id")).stream().map(skill -> {
+                    String rank = String.valueOf(skill.get("assessed_level"));
+                    return fields(
+                        "name",
+                        skill.get("name"),
+                        "level",
+                        rank.matches("[1-4]") ? AssessmentSkillLevels.level(Integer.parseInt(rank)) : null
+                    );
+                }).toList()
+            );
+        }
+        return response;
+    }
+
+    @Transactional
+    public Map<String, Object> saveCareerReport(
+        UUID id,
+        CareerReportRequest request) {
+        user.requireRole("CAREER_CONSULTANT");
+        Map<String, Object> context = db.context(id, user.id(), true);
+        if (!completedForCareerReport(context)) {
+            throw ApiException.conflict("Career reports require a completed consultation");
+        }
+        Map<String, Object> row = db.advice(id).orElse(Map.of());
+        long current = ((Number) row.getOrDefault("career_version", 0L)).longValue();
+        if (request.expectedVersion() != current) {
+            throw ApiException.conflict("This report changed; reload it before saving");
+        }
+        boolean publishing = "PUBLISHED".equals(request.status());
+        boolean withdrawing = "UNPUBLISHED".equals(request.status());
+        if (withdrawing && !isCareerVisible(row)) {
+            throw ApiException.conflict("There is no published report to withdraw");
+        }
+        Map<String, Object> draft = withdrawing ? null : CareerReportContent.normalize(request.content(), publishing);
+        Map<String, Object> publication = publishing ? withJobDetails(draft) : null;
+        UUID candidate = (UUID) context.get("candidate_user_id");
+        db.saveCareerReport(id, candidate, user.id(), request.status(), draft, publication, current);
+        db.audit(id, user.id(), "CAREER_REPORT_" + request.status(), current + 1);
+        if (publishing) {
+            db.publishedNotification(id, candidate);
+        }
+        return careerResponse(id, context, db.advice(id).orElseThrow());
+    }
+
+    private static boolean completedForCareerReport(
+        Map<String, Object> context) {
+        if ("SESSION_BOOKING".equals(context.get("request_type"))) {
+            return "COMPLETED".equals(context.get("booking_status"))
+                && !Boolean.TRUE.equals(context.get("credit_refunded"));
+        }
+        return "CLOSED".equals(context.get("status"));
+    }
+
+    private static boolean isCareerVisible(
+        Map<String, Object> row) {
+        Object status = row.get("career_status");
+        return "PUBLISHED".equals(status)
+            || (status == null || "DRAFT".equals(status)) && "PUBLISHED".equals(row.get("status"));
+    }
+
+    private Map<String, Object> withJobDetails(
+        Map<String, Object> draft) {
+        Map<String, Object> publication = new LinkedHashMap<>(draft);
+        if (draft.get("jobs") instanceof List<?> jobs) {
+            List<Map<String, Object>> details = new ArrayList<>();
+            for (Object item : jobs) {
+                Map<?, ?> selected = (Map<?, ?>) item;
+                UUID jobId = UUID.fromString(selected.get("id").toString());
+                Map<String, Object> job = evaluations.activeJob(jobId);
+                details.add(
+                    fields(
+                        "id",
+                        jobId,
+                        "title",
+                        job.get("job_title"),
+                        "company",
+                        job.get("company_name"),
+                        "location",
+                        job.get("location")
+                    )
+                );
+            }
+            publication.put("jobs", details);
+        }
+        return publication;
+    }
+
+    private Map<String, Object> careerResponse(
+        UUID id,
+        Map<String, Object> context,
+        Map<String, Object> row) {
+        boolean editor = user.hasRole("CAREER_CONSULTANT");
+        boolean visible = isCareerVisible(row);
+        if (!editor && !visible) {
+            return fields("consultationId", id, "status", "EMPTY", "version", 0L);
+        }
+        boolean careerPublished = "PUBLISHED".equals(row.get("career_status"));
+        boolean legacyVisible = !careerPublished && visible;
+        boolean legacySeed = editor && row.get("career_draft") == null && row.get("advice_json") != null
+            && row.get("career_published_at") == null;
+        Object publishedAt =
+            careerPublished ? row.get("career_published_at") : legacyVisible ? row.get("published_at") : null;
+        return fields(
+            "consultationId",
+            id,
+            "status",
+            visible
+                ? "PUBLISHED"
+                : row.get("career_status") != null ? row.get("career_status") : row.isEmpty() ? "EMPTY" : "DRAFT",
+            "version",
+            editor
+                ? row.getOrDefault("career_version", 0L)
+                : careerPublished ? row.get("career_published_version") : row.get("version"),
+            "content",
+            editor ? row.get("career_draft") : row.get("career_publication"),
+            "legacyAdvice",
+            legacySeed || !editor && legacyVisible ? adviceResponse(row).get("advice") : null,
+            "consultantName",
+            editor
+                ? context.get("viewer_name")
+                : careerPublished ? row.get("career_publisher_name") : row.get("consultant_name"),
+            "consultationAt",
+            timestamp(context.get("starts_at") != null ? context.get("starts_at") : context.get("closed_at")),
+            "createdAt",
+            timestamp(editor ? row.get("career_created_at") : publishedAt),
+            "updatedAt",
+            timestamp(
+                editor && row.get("career_updated_at") != null
+                    ? row.get("career_updated_at")
+                    : legacyVisible ? row.get("updated_at") : publishedAt
+            ),
+            "publishedAt",
+            timestamp(publishedAt),
+            "hasUnpublishedChanges",
+            editor && visible && row.get("career_draft") != null
+                && !row.get("career_version").equals(row.get("career_published_version"))
+        );
     }
 
     @Transactional

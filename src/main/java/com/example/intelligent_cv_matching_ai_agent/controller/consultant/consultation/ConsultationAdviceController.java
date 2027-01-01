@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.controller.consultant.consultation;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.CareerReportRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationAdviceRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationPrivateNotesRequest;
 import com.example.intelligent_cv_matching_ai_agent.service.consultant.consultation.ConsultationAdviceService;
@@ -42,6 +43,23 @@ public class ConsultationAdviceController {
         @RequestBody
         ConsultationAdviceRequest request) {
         return service.saveAdvice(id, request);
+    }
+
+    @GetMapping("/{id}/career-report")
+    public Map<String, Object> careerReport(
+        @PathVariable
+        UUID id) {
+        return service.careerReport(id);
+    }
+
+    @PutMapping("/{id}/career-report")
+    public Map<String, Object> saveCareerReport(
+        @PathVariable
+        UUID id,
+        @Valid
+        @RequestBody
+        CareerReportRequest request) {
+        return service.saveCareerReport(id, request);
     }
 
     @Operation(summary = "Read private notes belonging to the assigned consultant")

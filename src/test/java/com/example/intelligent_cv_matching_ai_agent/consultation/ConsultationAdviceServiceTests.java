@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.consultation;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.CareerReportRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationAdviceRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationPrivateNotesRequest;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
@@ -58,6 +59,58 @@ class ConsultationAdviceServiceTests {
         when(db.context(thread, consultant, false)).thenReturn(context);
         when(db.advice(thread)).thenReturn(Optional.empty());
         when(db.privateNotes(thread, consultant)).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void careerReportRequiresACompletedNonRefundedBooking() {
+        var request = new CareerReportRequest(0L, "DRAFT", Map.of());
+        assertEquals(409, assertThrows(ApiException.class, () -> service.saveCareerReport(thread, request)).status());
+        context.put("booking_status", "COMPLETED");
+        context.put("credit_refunded", true);
+        assertEquals(409, assertThrows(ApiException.class, () -> service.saveCareerReport(thread, request)).status());
+        context.put("credit_refunded", false);
+        Map<String, Object> draft = fields("career_status", "DRAFT", "career_version", 1L, "career_draft", Map.of());
+        when(db.advice(thread)).thenReturn(Optional.empty(), Optional.of(draft));
+
+        assertEquals("DRAFT", service.saveCareerReport(thread, request).get("status"));
+        verify(db).saveCareerReport(thread, candidate, consultant, "DRAFT", Map.of(), null, 0L);
+        verify(db, never()).publishedNotification(any(), any());
+    }
+
+    @Test
+    void careerPublicationUsesTheVerifiedJobMetadata() {
+        context.put("booking_status", "COMPLETED");
+        UUID jobId = UUID.randomUUID();
+        Map<String, Object> content = fields(
+            "overview",
+            fields("summary", "Candidate overview"),
+            "conclusion",
+            fields("direction", "Development"),
+            "jobs",
+            List.of(fields("id", jobId.toString(), "title", "Unverified title"))
+        );
+        Map<String, Object> published = fields(
+            "career_status",
+            "PUBLISHED",
+            "career_version",
+            1L,
+            "career_published_version",
+            1L,
+            "career_draft",
+            content
+        );
+        when(db.advice(thread)).thenReturn(Optional.empty(), Optional.of(published));
+        when(evaluations.activeJob(jobId)).thenReturn(fields("job_title", "Verified title", "company_name", "Company"));
+
+        service.saveCareerReport(thread, new CareerReportRequest(0L, "PUBLISHED", content));
+
+        Map<String, Object> publication = new LinkedHashMap<>(content);
+        publication.put(
+            "jobs",
+            List.of(fields("id", jobId, "title", "Verified title", "company", "Company", "location", null))
+        );
+        verify(db).saveCareerReport(thread, candidate, consultant, "PUBLISHED", content, publication, 0L);
+        verify(db).publishedNotification(thread, candidate);
     }
 
     @Test
