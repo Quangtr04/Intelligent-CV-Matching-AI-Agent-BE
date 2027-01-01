@@ -188,7 +188,7 @@ public final class ConsultationAdviceContent {
         return result;
     }
 
-    private static Map<String, Object> object(
+    static Map<String, Object> object(
         Object value,
         String field,
         Set<String> allowed) {
@@ -232,7 +232,7 @@ public final class ConsultationAdviceContent {
         }
     }
 
-    private static String text(
+    static String text(
         Object value,
         String field,
         int limit) {
@@ -245,7 +245,7 @@ public final class ConsultationAdviceContent {
         return text.strip();
     }
 
-    private static BigDecimal number(
+    static BigDecimal number(
         Object value,
         String field,
         BigDecimal max) {

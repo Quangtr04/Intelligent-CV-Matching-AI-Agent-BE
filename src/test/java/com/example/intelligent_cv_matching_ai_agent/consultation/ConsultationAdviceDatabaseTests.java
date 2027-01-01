@@ -1,5 +1,6 @@
 package com.example.intelligent_cv_matching_ai_agent.consultation;
 
+import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.CareerReportRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationAdviceRequest;
 import com.example.intelligent_cv_matching_ai_agent.dto.request.consultant.consultation.ConsultationPrivateNotesRequest;
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
@@ -258,6 +259,127 @@ class ConsultationAdviceDatabaseTests {
             );
             authenticate(fixture.candidate(), "CANDIDATE");
             assertEquals("PUBLISHED", fixture.service().advice(fixture.thread()).get("status"));
+        });
+    }
+
+    @Test
+    void careerReportKeepsPublishedSnapshotAndPreservesLegacyAdviceThroughWithdrawal() {
+        scenario(fixture -> {
+            var service = fixture.service();
+            UUID thread = fixture.thread();
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            var original = service.saveAdvice(thread, request(0L, "PUBLISHED"));
+            assertEquals(
+                409,
+                assertThrows(
+                    ApiException.class,
+                    () -> service.saveCareerReport(thread, new CareerReportRequest(0L, "DRAFT", Map.of()))
+                ).status()
+            );
+            fixture.sql().update("UPDATE consultation_threads SET status='CLOSED',closed_at=now() WHERE id=?", thread);
+
+            var first = Map.<String, Object>of(
+                "overview",
+                Map.of("summary", "First assessment"),
+                "conclusion",
+                Map.of("direction", "Backend development"),
+                "positions",
+                List.of(Map.of("title", "Backend developer"), Map.of("title", "QA analyst"))
+            );
+            var second = Map.<String, Object>of(
+                "overview",
+                Map.of("summary", "Revised assessment"),
+                "conclusion",
+                Map.of("direction", "Backend development"),
+                "positions",
+                List.of(Map.of("title", "Java developer"))
+            );
+
+            service.saveCareerReport(thread, new CareerReportRequest(0L, "DRAFT", first));
+            authenticate(fixture.candidate(), "CANDIDATE");
+            assertEquals(original.get("advice"), service.careerReport(thread).get("legacyAdvice"));
+            assertNull(service.careerReport(thread).get("content"));
+            assertEquals(
+                403,
+                assertThrows(
+                    ApiException.class,
+                    () -> service.saveCareerReport(thread, new CareerReportRequest(1L, "PUBLISHED", first))
+                ).status()
+            );
+            authenticate(person(fixture.sql(), "CANDIDATE"), "CANDIDATE");
+            assertEquals(404, assertThrows(ApiException.class, () -> service.careerReport(thread)).status());
+            authenticate(person(fixture.sql(), "CAREER_CONSULTANT"), "CAREER_CONSULTANT");
+            assertEquals(
+                404,
+                assertThrows(
+                    ApiException.class,
+                    () -> service.saveCareerReport(thread, new CareerReportRequest(1L, "DRAFT", first))
+                ).status()
+            );
+
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            assertEquals(
+                400,
+                assertThrows(
+                    ApiException.class,
+                    () -> service.saveCareerReport(thread, new CareerReportRequest(1L, "PUBLISHED", Map.of()))
+                ).status()
+            );
+            service.saveCareerReport(thread, new CareerReportRequest(1L, "PUBLISHED", first));
+            service.saveCareerReport(thread, new CareerReportRequest(2L, "DRAFT", second));
+            assertEquals(second, service.careerReport(thread).get("content"));
+            fixture.sql().insert(
+                "assessment_sessions",
+                fields(
+                    "user_id",
+                    fixture.candidate(),
+                    "status",
+                    "completed",
+                    "skill_scores",
+                    fixture.sql().json(List.of(fields("skill", "Java", "assessed_level", 2)))
+                )
+            );
+            var editor = service.careerReport(thread);
+            assertEquals(List.of(fields("name", "Java", "level", "INTERMEDIATE")), editor.get("assessedSkills"));
+            assertEquals(true, editor.get("hasUnpublishedChanges"));
+            assertEquals(
+                409,
+                assertThrows(
+                    ApiException.class,
+                    () -> service.saveCareerReport(thread, new CareerReportRequest(2L, "PUBLISHED", first))
+                ).status()
+            );
+            authenticate(fixture.candidate(), "CANDIDATE");
+            assertEquals(first, service.careerReport(thread).get("content"));
+            assertEquals(2L, service.careerReport(thread).get("version"));
+            assertNull(service.careerReport(thread).get("assessedSkills"));
+
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            service.saveCareerReport(thread, new CareerReportRequest(3L, "PUBLISHED", second));
+            authenticate(fixture.candidate(), "CANDIDATE");
+            assertEquals(second, service.careerReport(thread).get("content"));
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            service.saveCareerReport(thread, new CareerReportRequest(4L, "UNPUBLISHED", null));
+            assertEquals(second, service.careerReport(thread).get("content"));
+            authenticate(fixture.candidate(), "CANDIDATE");
+            assertEquals("EMPTY", service.careerReport(thread).get("status"));
+            assertEquals("EMPTY", service.advice(thread).get("status"));
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            assertEquals(original.get("advice"), service.advice(thread).get("advice"));
+            assertEquals(3L, count(fixture, "notifications", "reference_id", thread));
+        });
+    }
+
+    @Test
+    void firstCareerDraftIsInvisibleWithoutLegacyPublication() {
+        scenario(fixture -> {
+            fixture.sql()
+                .update("UPDATE consultation_threads SET status='CLOSED',closed_at=now() WHERE id=?", fixture.thread());
+            authenticate(fixture.consultant(), "CAREER_CONSULTANT");
+            fixture.service().saveCareerReport(fixture.thread(), new CareerReportRequest(0L, "DRAFT", Map.of()));
+            authenticate(fixture.candidate(), "CANDIDATE");
+            assertEquals("EMPTY", fixture.service().careerReport(fixture.thread()).get("status"));
+            assertNull(fixture.service().careerReport(fixture.thread()).get("content"));
         });
     }
 

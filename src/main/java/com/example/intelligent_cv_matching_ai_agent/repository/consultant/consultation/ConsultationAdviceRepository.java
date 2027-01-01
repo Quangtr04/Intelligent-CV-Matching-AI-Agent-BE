@@ -2,6 +2,7 @@ package com.example.intelligent_cv_matching_ai_agent.repository.consultant.consu
 
 import com.example.intelligent_cv_matching_ai_agent.exception.shared.ApiException;
 import com.example.intelligent_cv_matching_ai_agent.repository.shared.SqlStore;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +28,8 @@ public class ConsultationAdviceRepository {
         try {
             return db.one("""
                 SELECT t.id,t.candidate_user_id,t.consultant_user_id,t.request_type,t.status,t.resume_id,t.job_id,
-                       b.status AS booking_status,b.credit_refunded
+                       b.status AS booking_status,b.credit_refunded,b.starts_at,t.closed_at,
+                       viewer.full_name AS viewer_name
                 FROM consultation_threads t
                 JOIN users viewer ON viewer.id=? AND viewer.status='ACTIVE'
                 JOIN users candidate ON candidate.id=t.candidate_user_id AND candidate.status='ACTIVE'
@@ -50,9 +52,10 @@ public class ConsultationAdviceRepository {
     public Optional<Map<String, Object>> advice(
         UUID threadId) {
         return db.optional("""
-            SELECT report.*,author.full_name AS consultant_name
+            SELECT report.*,author.full_name AS consultant_name,publisher.full_name AS career_publisher_name
             FROM consultation_advice_reports report
             JOIN users author ON author.id=report.consultant_user_id
+            LEFT JOIN users publisher ON publisher.id=report.career_published_by
             WHERE report.thread_id=?
             """, threadId);
     }
@@ -81,6 +84,73 @@ public class ConsultationAdviceRepository {
             RETURNING *
             """, threadId, candidateId, consultantId, resumeId, jobId, status, db.json(advice), status, expectedVersion)
             .orElseThrow(() -> ApiException.conflict("Advice changed; reload the report before saving"));
+    }
+
+    public List<Map<String, Object>> careerSkillReferences(
+        UUID candidateId) {
+        return db.list("""
+            SELECT score->>'skill' AS name, score->>'assessed_level' AS assessed_level
+            FROM (
+                SELECT skill_scores
+                FROM assessment_sessions
+                WHERE user_id=? AND status='completed' AND jsonb_typeof(skill_scores)='array'
+                ORDER BY submitted_at DESC NULLS LAST, id
+                LIMIT 1
+            ) latest
+            CROSS JOIN LATERAL jsonb_array_elements(latest.skill_scores) AS score
+            WHERE nullif(btrim(score->>'skill'),'') IS NOT NULL
+            LIMIT 50
+            """, candidateId);
+    }
+
+    public Map<String, Object> saveCareerReport(
+        UUID threadId,
+        UUID candidateId,
+        UUID consultantId,
+        String status,
+        Map<String, Object> draft,
+        Map<String, Object> publication,
+        long expectedVersion) {
+        return db.optional(
+            """
+            INSERT INTO consultation_advice_reports
+                (thread_id,candidate_user_id,consultant_user_id,status,advice_json,
+                 career_status,career_draft,career_publication,career_version,career_created_at,
+                 career_updated_at,career_updated_by,career_published_at,career_published_by,career_published_version)
+            VALUES (?,?,?,'DRAFT','{}'::jsonb,?,?,?,1,now(),now(),?,
+                    CASE WHEN ?='PUBLISHED' THEN now() END,
+                    CASE WHEN ?='PUBLISHED' THEN ?::uuid END,
+                    CASE WHEN ?='PUBLISHED' THEN 1 END)
+            ON CONFLICT(thread_id) DO UPDATE SET
+                career_status=CASE WHEN EXCLUDED.career_status='DRAFT'
+                    THEN COALESCE(consultation_advice_reports.career_status,'DRAFT') ELSE EXCLUDED.career_status END,
+                career_draft=COALESCE(EXCLUDED.career_draft,consultation_advice_reports.career_draft),
+                career_publication=COALESCE(EXCLUDED.career_publication,consultation_advice_reports.career_publication),
+                career_version=consultation_advice_reports.career_version+1,
+                career_created_at=COALESCE(consultation_advice_reports.career_created_at,now()),
+                career_updated_at=now(),career_updated_by=EXCLUDED.career_updated_by,
+                career_published_at=COALESCE(EXCLUDED.career_published_at,consultation_advice_reports.career_published_at),
+                career_published_by=COALESCE(EXCLUDED.career_published_by,consultation_advice_reports.career_published_by),
+                career_published_version=CASE WHEN EXCLUDED.career_status='PUBLISHED'
+                    THEN consultation_advice_reports.career_version+1
+                    ELSE consultation_advice_reports.career_published_version END
+            WHERE consultation_advice_reports.career_version=?
+              AND consultation_advice_reports.candidate_user_id=EXCLUDED.candidate_user_id
+            RETURNING *
+            """,
+            threadId,
+            candidateId,
+            consultantId,
+            status,
+            draft == null ? null : db.json(draft),
+            publication == null ? null : db.json(publication),
+            consultantId,
+            status,
+            status,
+            consultantId,
+            status,
+            expectedVersion
+        ).orElseThrow(() -> ApiException.conflict("Report changed; reload it before saving"));
     }
 
     public Optional<Map<String, Object>> privateNotes(
@@ -124,7 +194,7 @@ public class ConsultationAdviceRepository {
                 "title",
                 "Báo cáo tư vấn của bạn đã được cập nhật",
                 "content",
-                "Cố vấn đã gửi lời khuyên về CV, định hướng nghề nghiệp và chuẩn bị ứng tuyển.",
+                "Xem báo cáo mới nhất trong chi tiết buổi tư vấn của bạn.",
                 "reference_type",
                 "CONSULTATION",
                 "reference_id",
